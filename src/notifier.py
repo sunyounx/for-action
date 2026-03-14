@@ -49,23 +49,6 @@ def _build_message(analysis_results, copies=None):
             "wrap": True,
         })
 
-    # 감정별 표현 (소구점 / Pain Point)
-    if "smart_sentiment_phrases" in analysis_results and analysis_results["smart_sentiment_phrases"]:
-        sent_data = analysis_results["smart_sentiment_phrases"]
-        for sentiment, themed in sent_data.items():
-            if not themed:
-                continue
-            label = "소구점" if sentiment == "긍정" else ("Pain Point" if sentiment == "부정" else "중립 인사이트")
-            sent_text = f"\n\n"
-            for theme, items in themed.items():
-                phrases = [item["phrase"] for item in items[:2]]
-                sent_text += f"**[{theme}]** " + " / ".join(phrases) + "\n\n"
-            body.append({
-                "type": "TextBlock",
-                "text": f"**{sentiment} 리뷰 {label}**{sent_text}",
-                "wrap": True,
-            })
-
     # AI 생성 카피
     if copies:
         copies_text = ""
