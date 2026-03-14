@@ -12,3 +12,6 @@ matplotlib
 
 # AI Copy Generation
 google-generativeai
+
+# Notification
+requests

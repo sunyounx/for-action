@@ -1,0 +1,46 @@
+name: Daily Keyword Analysis
+
+on:
+  schedule:
+    # 매일 한국시간 10:00 (UTC 01:00)
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+    # 수동 실행도 가능
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install Korean font
+        run: sudo apt-get install -y fonts-nanum
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Create credentials file
+        run: |
+          mkdir -p credentials
+          echo "${{ secrets.GOOGLE_CREDENTIALS_JSON }}" | base64 -d > credentials/service_account.json
+
+      - name: Create .env
+        run: |
+          cat <<EOF > .env
+          GOOGLE_SHEETS_URL=${{ secrets.GOOGLE_SHEETS_URL }}
+          GOOGLE_SHEETS_WORKSHEET=${{ secrets.GOOGLE_SHEETS_WORKSHEET }}
+          GOOGLE_CREDENTIALS_PATH=credentials/service_account.json
+          GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}
+          TEAMS_WEBHOOK_URL=${{ secrets.TEAMS_WEBHOOK_URL }}
+          EOF
+
+      - name: Run analysis
+        run: python main.py --source sheets --today-only

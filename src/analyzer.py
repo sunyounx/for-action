@@ -1,3 +1,4 @@
+import os
 from collections import Counter
 
 import matplotlib
@@ -8,11 +9,18 @@ from kiwipiepy import Kiwi
 from sklearn.feature_extraction.text import TfidfVectorizer
 from wordcloud import WordCloud
 
+import platform
+
 from src.config import OUTPUT_DIR
 
-FONT_PATH = "C:/Windows/Fonts/malgun.ttf"
-fm.fontManager.addfont(FONT_PATH)
-matplotlib.rcParams["font.family"] = fm.FontProperties(fname=FONT_PATH).get_name()
+if platform.system() == "Windows":
+    FONT_PATH = "C:/Windows/Fonts/malgun.ttf"
+else:
+    FONT_PATH = "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
+
+if os.path.exists(FONT_PATH):
+    fm.fontManager.addfont(FONT_PATH)
+    matplotlib.rcParams["font.family"] = fm.FontProperties(fname=FONT_PATH).get_name()
 matplotlib.rcParams["axes.unicode_minus"] = False
 
 NOUN_TAGS = {"NNG", "NNP"}
