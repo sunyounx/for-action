@@ -1,0 +1,14 @@
+# Data Loading
+gspread
+google-auth
+pandas
+python-dotenv
+
+# NLP Analysis
+kiwipiepy
+scikit-learn
+wordcloud
+matplotlib
+
+# AI Copy Generation
+google-generativeai

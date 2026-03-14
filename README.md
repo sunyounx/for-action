@@ -1,4 +1,4 @@
-# 🔍 키워드 & 카피 인사이트 자동화 시스템
+# 키워드 & 카피 인사이트 자동화 시스템
 
 > 자사몰 고객 리뷰와 성과 데이터를 분석하여, 전환율을 높일 수 있는 핵심 키워드 및 광고 카피를 자동 생성합니다.
 
@@ -6,7 +6,7 @@
 
 ---
 
-## 📌 프로젝트 개요
+## 프로젝트 개요
 
 | 항목 | 내용 |
 | :--- | :--- |
@@ -15,7 +15,94 @@
 
 ---
 
-## ⚙️ 주요 기능 및 방법론
+## 프로젝트 구조
+
+```
+copy-keyword-automation/
+├── main.py                  # 전체 파이프라인 실행 진입점 (CLI 지원)
+├── run_daily.bat            # Windows 작업 스케줄러용 배치 스크립트
+├── requirements.txt         # Python 의존성
+├── .env                     # 환경변수 (git 제외)
+├── .env.example             # 환경변수 템플릿
+├── sample.csv               # 샘플 리뷰 데이터 (35건)
+├── src/
+│   ├── config.py            # 설정 및 환경변수 관리
+│   ├── data_loader.py       # 데이터 로딩 (CSV / Google Sheets) + 날짜 필터링
+│   ├── preprocessor.py      # 텍스트 전처리
+│   ├── analyzer.py          # NLP 분석 (빈도, TF-IDF, 테마별 표현, WordCloud)
+│   ├── copy_generator.py    # AI 카피 생성 (Gemini Few-Shot + Persona)
+│   └── notifier.py          # Teams Webhook 알림 (분석 결과 + 에러)
+├── credentials/             # Google 서비스 계정 키 (git 제외)
+└── output/                  # 분석 결과물 (WordCloud 등, git 제외)
+```
+
+---
+
+## 실행 방법
+
+```bash
+# 1. 가상환경 활성화
+.venv/Scripts/activate        # Windows
+source .venv/bin/activate     # Mac/Linux
+
+# 2. 기본 실행 (CSV, 전체 리뷰)
+python main.py
+
+# 3. 오늘 리뷰만 분석 (Google Sheets)
+python main.py --source sheets --today-only
+
+# 4. 특정 날짜 리뷰만 분석
+python main.py --source sheets --date 2026-03-14
+
+# 5. AI 카피 생성 없이 분석만
+python main.py --no-copy
+```
+
+### 매일 자동 실행 (Windows 작업 스케줄러)
+
+```cmd
+schtasks /create /tn "KeywordAutomation" /tr "C:\Users\Echo\Desktop\Project\copy-keyword-automation\run_daily.bat" /sc daily /st 10:00
+```
+
+---
+
+## 파이프라인
+
+```
+Phase 1: 데이터 로딩
+  ├── CSV 파일 (sample.csv)
+  └── Google Sheets (서비스 계정 인증, 추후 연동)
+      ↓
+Phase 2: 전처리
+  ├── 반복 특수문자/이모티콘 정리
+  ├── 5자 미만 리뷰 제거
+  └── 원문 별도 보존 (content_original)
+      ↓
+Phase 3: NLP 분석
+  ├── 등장 빈도 분석
+  ├── TF-IDF 분석
+  ├── 감정별 키워드 (긍정/중립/부정)
+  ├── 테마별 특별한 표현 (IDF 희귀성 + Generic Stoplist + 자동 분류)
+  │     ├── 효과·변화
+  │     ├── 맛·식감
+  │     ├── 패키징·배송
+  │     ├── 가격·가성비
+  │     └── 재구매·추천
+  └── WordCloud 시각화 (전체/감정별)
+      ↓
+Phase 4: AI 카피 생성 (Gemini API)
+  ├── 20대 여성 인스타그램
+  ├── 30~40대 여성 블로그
+  ├── 광고 카피라이터
+  └── 숏폼 영상 후킹
+      ↓
+Phase 5: Teams 알림 (Webhook)
+  └── 분석 결과 + 생성 카피를 Teams 채널에 자동 발송
+```
+
+---
+
+## 주요 기능 및 방법론
 
 ### 1) 키워드 추출 및 분석 (NLP)
 
@@ -23,72 +110,66 @@
 | :--- | :--- |
 | **단순 등장 빈도** | 가장 많이 언급된 키워드 추출 |
 | **TF-IDF** | 해당 소재 & 상품에서 유독 강조되는 키워드 추출 |
-| **감성 분석** | 긍정 리뷰의 만족 포인트 & 부정 리뷰의 Pain Point 발굴 |
+| **테마별 스마트 표현** | IDF 희귀성 기반으로 뻔하지 않은 특별한 표현을 테마별로 추출 |
+| **감성 분석** | 긍정 리뷰의 소구점 & 중립/부정 리뷰의 Pain Point 발굴 |
 | **WordCloud** | 분석 결과 시각화 |
 
-### 2) AI 기반 유사 카피 생성 (Gen AI)
+### 2) AI 기반 카피 생성 (Gen AI)
 
 | 기법 | 설명 |
 | :--- | :--- |
-| **Few-Shot Prompting** | 추출된 키워드를 바탕으로 유사 키워드 생성 |
-| **Persona Switching** | 타겟 페르소나 부여 (예: "20대 여성 타겟의 인스타그램 광고 말투") |
-| **RAG** *(추후 개발 예정)* | 과거 성과 카피 데이터를 VectorDB에 적재 → 유사 성공 사례 참고하여 카피 생성 |
+| **Few-Shot Prompting** | 추출된 키워드 + 테마별 표현을 바탕으로 카피 생성 |
+| **Persona Switching** | 4개 페르소나별 톤앤매너 자동 전환 |
+| **RAG** *(추후 개발 예정)* | 과거 성과 카피 데이터를 VectorDB에 적재 → 유사 성공 사례 참고 |
 
 ---
 
-## 📦 필요 데이터
-
-### 데이터 목록
-
-| 데이터 | 상세 내용 |
-| :--- | :--- |
-| **자사몰 댓글 데이터** | 댓글 내용, 작성 시기, 수집 기간, 상품 정보 등 |
-| **카피 및 소재별 성과 데이터** | 과거 집행 카피·소재 문구 + CTR, ROAS, CVR 등 |
-| **인플루언서 계정 데이터** | 피드 내 반응 (댓글, 좋아요, 공유) 수집 DB |
-
-### 환경 및 권한
-
-| 항목 | 내용 |
-| :--- | :--- |
-| **API Key** | Gemini, Cursor, 자사몰 데이터 사이트 |
-| **DB 접근 권한** | 자사몰 DB |
-| **금칙어 가이드라인** | TBD |
-
----
-
-## 🛠️ 기술 스택
+## 기술 스택
 
 | 구분 | 기술 |
 | :--- | :--- |
 | **IDE** | Cursor (AI IDE) |
-| **언어** | Python |
-| **ML / NLP** | Scikit-learn (TF-IDF), 형태소 분석기 |
-| **감성 분석** | KoBERT / VADER / LLM API |
-| **DB** | MySQL, PostgreSQL |
-| **배포 / 알림** | Teams Webhook |
+| **언어** | Python 3.12 |
+| **NLP** | kiwipiepy (형태소 분석), Scikit-learn (TF-IDF) |
+| **시각화** | WordCloud, matplotlib |
+| **AI 카피** | Gemini 2.0 Flash (google-generativeai) |
+| **데이터** | Google Sheets (gspread) / CSV |
+| **알림** | Teams Incoming Webhook |
 | **형상 관리** | Bitbucket |
-| **스케줄링** | Airflow / Bitbucket Schedules / AWS |
-
-> **운영 방식:** 실시간 운영 OR 매일 1~2회 갱신 방식
 
 ---
 
-## 🎯 기대 효과
+## 환경변수 (.env)
 
-| # | 효과 | 설명 |
-| :---: | :--- | :--- |
-| 1 | **리서치 시간 단축** | 수천 개의 리뷰를 읽지 않아도 VOC 즉시 파악 |
-| 2 | **데이터 기반 의사결정** | 실제 성과 데이터 기반 카피 및 키워드 제작 |
-| 3 | **소재 확장성** | 검증된 과거 카피를 바탕으로 유사 소재 및 키워드 발굴 |
+```
+GOOGLE_SHEETS_URL=            # Google Sheets URL
+GOOGLE_SHEETS_WORKSHEET=      # 워크시트명 (비우면 전체 탭)
+GOOGLE_CREDENTIALS_PATH=      # 서비스 계정 키 경로
+GEMINI_API_KEY=               # Gemini API Key
+TEAMS_WEBHOOK_URL=            # Teams Power Automate Workflow Webhook URL
+```
+
+### Google Sheets 연동 (회사에서 설정)
+
+1. [Google Cloud Console](https://console.cloud.google.com/) > 서비스 계정 생성
+2. JSON 키 다운로드 → `credentials/service_account.json`에 배치
+3. 스프레드시트 공유 설정에 서비스 계정 이메일 추가 (뷰어 권한)
+4. `.env`에 `GOOGLE_SHEETS_URL` 입력
+5. `python main.py --source sheets` 로 실행
 
 ---
 
-## 🗓️ 진행 일정
+## 진행 상태
 
-| 단계 | 주요 업무 |
+| 단계 | 상태 |
 | :--- | :--- |
-| **Step 1.** 환경 구축 | Cursor 세팅, 데이터 수집 경로 확보, API 권한 설정 |
-| **Step 2.** 키워드 엔진 | 단순 빈도, TF-IDF, 감성 분석 로직 구현 (Python) |
-| **Step 3.** 카피 생성 엔진 | 성과 데이터 학습 (Few-shot) 및 카피 생성 프롬프트 튜닝 |
-| **Step 4.** 시트 연동 | Python 분석 결과를 Teams로 발송 |
-| **Step 5.** 검증 및 수정 | 생성된 카피의 적합성 판단 및 최종 피드백 반영 |
+| Step 1. 환경 구축 | 완료 |
+| Step 2. 키워드 엔진 | 완료 |
+| Step 3. 카피 생성 엔진 | 완료 (API 할당량 복구 후 테스트 필요) |
+| Step 4. Teams 채널 연동 | 완료 (n-gram 어구 단위 + 에러 알림) |
+| Step 5. 날짜 필터링 + CLI | 완료 (`--today-only`, `--date`, `--no-copy`) |
+| Step 6. 자동 스케줄링 | 준비 완료 (회사에서 `schtasks` 등록) |
+| Step 7. Google Sheets 실연동 | 회사에서 서비스 계정 설정 후 전환 |
+| Step 8. Teams 채팅 연동 | 회사에서 Power Automate 플로우 수정 |
+| Step 9. AI 카피 인터랙션 | 팀 논의 후 결정 (방법 A/B) |
+| Step 10. 검증 및 수정 | 예정 |

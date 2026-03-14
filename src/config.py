@@ -1,0 +1,58 @@
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
+
+GOOGLE_SHEETS_URL = os.getenv("GOOGLE_SHEETS_URL", "")
+GOOGLE_SHEETS_WORKSHEET = os.getenv("GOOGLE_SHEETS_WORKSHEET", "")
+GOOGLE_CREDENTIALS_PATH = os.getenv("GOOGLE_CREDENTIALS_PATH", "credentials/service_account.json")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+TEAMS_WEBHOOK_URL = os.getenv("TEAMS_WEBHOOK_URL", "")
+
+SAMPLE_CSV_PATH = BASE_DIR / "sample.csv"
+
+REQUIRED_COLUMNS = [
+    "acnt_nm",
+    "date",
+    "id",
+    "created_at",
+    "review_id",
+    "image",
+    "video",
+    "product_code",
+    "product_id",
+    "content",
+    "product",
+    "order_item",
+    "product_name",
+    "product_option",
+    "product_url",
+    "user_id",
+    "user_name",
+    "감정 분석",
+]
+
+OUTPUT_DIR = BASE_DIR / "output"
+OUTPUT_DIR.mkdir(exist_ok=True)
+
+
+def validate_env():
+    """필수 환경변수 누락 시 명확한 에러 메시지를 출력합니다."""
+    missing = []
+    if not GOOGLE_SHEETS_URL:
+        missing.append("GOOGLE_SHEETS_URL")
+    if not GEMINI_API_KEY:
+        missing.append("GEMINI_API_KEY")
+
+    cred_path = BASE_DIR / GOOGLE_CREDENTIALS_PATH
+    if not cred_path.exists():
+        missing.append(f"GOOGLE_CREDENTIALS_PATH (파일 없음: {cred_path})")
+
+    if missing:
+        raise EnvironmentError(
+            f"필수 환경변수/파일이 누락되었습니다:\n"
+            + "\n".join(f"  - {m}" for m in missing)
+            + "\n\n.env 파일과 credentials 폴더를 확인해주세요."
+        )

@@ -12,6 +12,20 @@ dist/
 
 # Compiled Python bytecode
 *.py[cod]
+__pycache__/
+
+# Virtual environment
+.venv/
+venv/
+
+# Environment variables
+.env
+
+# Google credentials
+credentials/
+
+# Output files
+output/
 
 # Log files
 *.log
