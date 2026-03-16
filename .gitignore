@@ -27,6 +27,9 @@ credentials/
 # Output files
 output/
 
+# Embedding data (phrase vectors, shown expressions)
+data/
+
 # Log files
 *.log
 

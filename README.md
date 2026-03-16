@@ -12,6 +12,7 @@
 | :--- | :--- |
 | 목표 | 고객 리뷰 + 성과 데이터 분석 → 핵심 키워드 및 광고 카피 자동 생성 |
 | 핵심 가치 | 마케터의 리서치 공수 시간 단축 및 데이터 기반 소재 제작 |
+| 확장 예정 | Instagram 경쟁사/인플루언서 게시물 수집 및 분석 통합 ([계획서](docs/INSTAGRAM_PLAN.md)) |
 
 ---
 
@@ -27,13 +28,17 @@ copy-keyword-automation/
 ├── .env                     # 환경변수 (git 제외)
 ├── .env.example             # 환경변수 템플릿
 ├── sample.csv               # 샘플 리뷰 데이터 (35건)
+├── docs/
+│   └── INSTAGRAM_PLAN.md    # Instagram 연동 상세 계획
 ├── src/
 │   ├── config.py            # 설정 및 환경변수 관리
 │   ├── data_loader.py       # 데이터 로딩 (CSV / Google Sheets) + 날짜 필터링
 │   ├── preprocessor.py      # 텍스트 전처리
 │   ├── analyzer.py          # NLP 분석 (빈도, TF-IDF, 테마별 표현, 신규 표현, WordCloud)
 │   ├── copy_generator.py    # AI 표현 추출 + 카피 생성 (Gemini 2.5 Flash)
-│   └── notifier.py          # Teams Adaptive Card 알림 (분석 결과 + 에러)
+│   ├── notifier.py          # Teams Adaptive Card 알림 (분석 결과 + 에러)
+│   └── instagram_client.py  # (예정) Instagram Graph API Business Discovery
+├── data/                    # 캐시 (reviews_cache, insta_cache, insta_media)
 ├── credentials/             # Google 서비스 계정 키 (git 제외)
 └── output/                  # 분석 결과물 (WordCloud 등, git 제외)
 ```
@@ -154,6 +159,21 @@ Phase 5: Teams 알림 (Adaptive Card)
 
 ---
 
+## Instagram 연동 (예정)
+
+경쟁사·인플루언서 비즈니스 계정의 게시물을 수집하여 리뷰 분석과 통합합니다.
+
+| 항목 | 내용 |
+| :--- | :--- |
+| **API** | Instagram Graph API Business Discovery |
+| **수집 데이터** | caption, media_url, like_count, comments_count, media_type, permalink, timestamp 등 |
+| **저장** | Parquet (`data/insta_cache.parquet`) + 이미지 로컬 저장 (`data/insta_media/`) |
+| **통합** | caption → 기존 NLP 파이프라인 → Teams 알림에 경쟁사 트렌드 키워드 섹션 추가 |
+
+상세 계획: [docs/INSTAGRAM_PLAN.md](docs/INSTAGRAM_PLAN.md)
+
+---
+
 ## 기술 스택
 
 | 구분 | 기술 |
@@ -178,6 +198,11 @@ GOOGLE_SHEETS_WORKSHEET=      # 워크시트명 (비우면 전체 탭)
 GOOGLE_CREDENTIALS_PATH=      # 서비스 계정 키 경로
 GEMINI_API_KEY=               # Gemini API Key
 TEAMS_WEBHOOK_URL=            # Teams Power Automate Workflow Webhook URL
+
+# Instagram 연동 (예정)
+INSTAGRAM_ACCESS_TOKEN=       # Long-lived User Access Token
+INSTAGRAM_USER_ID=            # Instagram Business Account ID
+INSTAGRAM_TARGETS=            # 대상 계정 username (쉼표 구분, 예: competitor1,influencer1)
 ```
 
 ### Google Sheets 연동 (회사에서 설정)
@@ -206,3 +231,4 @@ TEAMS_WEBHOOK_URL=            # Teams Power Automate Workflow Webhook URL
 | Step 10. 검증 및 수정 | 예정 |
 | Step 11. AI 표현 추출 + 신규 표현 | 완료 (LLM 직접 추출 + 역사 코퍼스 대조) |
 | Step 12. Gemini API 최적화 | 완료 (5회→2회 호출, 쿼터 초과 즉시 건너뜀) |
+| Step 13. Instagram 연동 | 예정 ([계획서](docs/INSTAGRAM_PLAN.md)) |

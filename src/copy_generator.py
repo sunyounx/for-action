@@ -37,23 +37,31 @@ def _call_gemini(prompt, label="Gemini"):
     return None
 
 
-def extract_special_expressions(df, max_reviews=100, top_n=10):
-    """[API 호출 1/2] 리뷰 원문에서 광고에 쓸 만한 인상적인 표현을 추출합니다."""
-    reviews = df["content"].dropna().tolist()[:max_reviews]
-    if not reviews:
+def extract_special_expressions(df=None, phrases=None, top_n=10):
+    """[API 호출 1/2] 어구 목록 중에서 광고에 쓸 만한 인상적인 표현을 선택합니다.
+
+    phrases가 주어지면 해당 어구들 중에서 선택. 없으면 df에서 extract_review_phrases로 추출.
+    """
+    if phrases is None and df is not None:
+        from src.analyzer import extract_review_phrases
+        phrases = extract_review_phrases(df)
+
+    if not phrases:
         return []
 
-    review_block = "\n".join(f"- {r}" for r in reviews)
+    phrase_block = "\n".join(f"- {p}" for p in phrases[:150])
 
-    prompt = f"""아래는 뷰티/건강기능식품의 고객 리뷰 {len(reviews)}건입니다.
-이 중에서 광고 카피 소재로 직접 활용할 수 있는, 인상적이고 독특한 고객 표현을 최대 {top_n}개 뽑아주세요.
+    n_phrases = len(phrases[:150])
+    prompt = f"""아래는 뷰티/건강기능식품 고객 리뷰에서 추출한 어구 {n_phrases}개입니다.
+이 중에서 광고 카피 소재로 활용할 수 있는, 인상적이고 독특한 표현을 최대 {top_n}개 골라주세요.
+
+중요: 가능한 한 많이 선택해주세요. 어구가 10개 미만이면 뻔한 표현만 제외하고 전부 나열해주세요.
 
 선정 기준:
 - "좋아요", "맛있어요", "배송 빨라요", "효과 좋아요" 같은 뻔한 표현은 반드시 제외
 - 구체적 경험 묘사 (Before→After 변화, 신체 부위 구체 언급)
 - 생생한 비유, 감탄, 감정 표현
 - 개인적 스토리가 담긴 문장
-- 원문 그대로 인용 (절대 수정하지 말 것)
 
 출력 형식 (반드시 이 형식을 지켜주세요):
 1. 표현 | 선정이유
@@ -61,8 +69,8 @@ def extract_special_expressions(df, max_reviews=100, top_n=10):
 ...
 
 ---
-리뷰:
-{review_block}"""
+어구 목록:
+{phrase_block}"""
 
     text = _call_gemini(prompt, "표현 추출")
     if not text:

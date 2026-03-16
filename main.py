@@ -1,15 +1,19 @@
 import argparse
 import sys
 import io
+import time
 import traceback
+
+import pandas as pd
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from src.data_loader import load_data, filter_by_date, summarize
 from src.preprocessor import preprocess
-from src.analyzer import run_analysis
+from src.analyzer import run_analysis, extract_review_phrases, daily_unusual_keywords
 from src.copy_generator import generate_copies, extract_special_expressions
 from src.notifier import send_to_teams, send_error_to_teams
+from src import embedding_store
 
 
 def parse_args():
@@ -34,7 +38,34 @@ def parse_args():
         "--no-copy", action="store_true",
         help="AI 카피 생성 단계를 건너뜀",
     )
+    parser.add_argument(
+        "--init-embeddings", action="store_true",
+        help="과거 리뷰 벡터 일괄 생성 (최초 1회 또는 재구축용)",
+    )
+    parser.add_argument(
+        "--force-refresh", action="store_true",
+        help="Sheets 캐시 무시하고 API에서 새로 받음",
+    )
     return parser.parse_args()
+
+
+def _bootstrap_embeddings(full_df, today_df=None):
+    """과거 리뷰에서 어구를 추출하여 벡터 저장소를 초기화합니다."""
+    print("=" * 50)
+    print("  임베딩 초기화 (과거 어구 벡터화)")
+    print("=" * 50)
+
+    if today_df is not None and len(today_df) > 0:
+        today_idx = set(today_df.index)
+        hist_df = full_df[~full_df.index.isin(today_idx)]
+    else:
+        hist_df = full_df
+
+    print(f"  과거 리뷰 {len(hist_df)}건에서 어구 추출 중...")
+    phrases = extract_review_phrases(hist_df)
+    print(f"  추출된 어구: {len(phrases)}개")
+
+    embedding_store.bootstrap(phrases)
 
 
 def main():
@@ -44,44 +75,114 @@ def main():
     print("  키워드 & 카피 인사이트 자동화")
     print("=" * 60)
 
+    total_start = time.perf_counter()
     try:
         # Phase 1: 데이터 로딩
         print("\n[ Phase 1 ] 데이터 로딩")
         print("-" * 40)
-        df = load_data(source=args.source)
-        summarize(df)
+        t0 = time.perf_counter()
+        full_df = load_data(source=args.source, force_refresh=args.force_refresh)
+        summarize(full_df)
+        print(f"  ⏱ {time.perf_counter() - t0:.1f}초")
 
-        # Phase 1.5: 날짜 필터링 + 역사 코퍼스 준비
-        historical_corpus = None
+        # Phase 1.5: 날짜 필터링
+        today_df = None
+        historical_df = None
         if args.yesterday or args.today_only or args.date:
-            all_texts = df["content"].dropna().tolist()
             target = args.date if args.date else None
-            df = filter_by_date(df, target, yesterday=args.yesterday)
-            if len(df) == 0:
+            today_df = filter_by_date(full_df, target, yesterday=args.yesterday)
+            if len(today_df) == 0:
                 print("\n분석할 리뷰가 없습니다. 종료합니다.")
                 return
-            today_contents = set(df["content"].dropna().tolist())
-            historical_corpus = "\n".join(
-                t for t in all_texts if t not in today_contents
-            )
+            today_idx = set(today_df.index)
+            historical_df = full_df[~full_df.index.isin(today_idx)]
+            df = today_df
+        else:
+            df = full_df
+
+        # 임베딩 초기화 (--init-embeddings 또는 최초 실행)
+        if args.init_embeddings or (
+            not embedding_store.has_vectors()
+            and historical_df is not None
+        ):
+            _bootstrap_embeddings(full_df, today_df)
+            if args.init_embeddings:
+                print("\n임베딩 초기화 완료.")
+                return
 
         # Phase 2: 전처리
         print("\n[ Phase 2 ] 전처리")
         print("-" * 40)
+        t0 = time.perf_counter()
         df = preprocess(df)
+        print(f"  ⏱ {time.perf_counter() - t0:.1f}초")
 
-        # Phase 3: NLP 분석 (+ 신규 표현 대조)
+        # Phase 3: NLP 분석
         print()
-        results = run_analysis(df, historical_corpus=historical_corpus)
+        t0 = time.perf_counter()
+        results = run_analysis(df)
+        print(f"\n  ⏱ Phase 3 (NLP): {time.perf_counter() - t0:.1f}초")
 
-        # Phase 4: AI 표현 추출 + 카피 생성 (Gemini 2회 호출)
+        # Phase 3.5a: 일간 특이 키워드 (역사 IDF 대비)
+        if historical_df is not None:
+            print()
+            print("=" * 50)
+            print("  Phase 3.5a: 일간 특이 키워드")
+            print("=" * 50)
+            t0 = time.perf_counter()
+            unusual_kw = daily_unusual_keywords(df, historical_df)
+            results["unusual_keywords"] = unusual_kw
+            print(f"  ⏱ {time.perf_counter() - t0:.1f}초")
+
+        # 오늘 어구 추출 (3.5b, 3.5c 공용)
+        today_phrases = extract_review_phrases(df)
+
+        # 인상 표현용 어구 풀 확대 (smart_phrases 병합)
+        phrases_for_llm = list(today_phrases)
+        if "smart_phrases" in results and isinstance(results["smart_phrases"], pd.DataFrame):
+            extra = results["smart_phrases"]["phrase"].dropna().tolist()
+            phrases_for_llm = list(set(phrases_for_llm) | set(extra))
+        if "smart_sentiment_phrases" in results and results["smart_sentiment_phrases"]:
+            for sent_data in results["smart_sentiment_phrases"].values():
+                if isinstance(sent_data, dict):
+                    for theme_items in sent_data.values():
+                        for item in theme_items:
+                            p = item.get("phrase") if isinstance(item, dict) else item
+                            if p:
+                                phrases_for_llm.append(p)
+            phrases_for_llm = list(set(phrases_for_llm))
+
+        # Phase 3.5b: 벡터 기반 신규 표현 탐지
+        novel_expressions = []
+        if embedding_store.has_vectors():
+            print()
+            print("=" * 50)
+            print("  Phase 3.5b: 의미적 신규 표현 탐지")
+            print("=" * 50)
+            print(f"  오늘 어구 {len(today_phrases)}개 벡터 비교 중...")
+            t0 = time.perf_counter()
+            novel_expressions = embedding_store.find_novel(today_phrases)
+            print(f"  ⏱ {time.perf_counter() - t0:.1f}초")
+
+            if novel_expressions:
+                print(f"\n  의미적 신규 표현 ({len(novel_expressions)}건)")
+                for item in novel_expressions:
+                    print(f"    🆕 {item['phrase']}  (유사도: {item['max_similarity']:.3f})")
+            else:
+                print("  의미적 신규 표현이 없습니다.")
+
+        results["novel_expressions"] = novel_expressions
+
+        # Phase 4: AI 표현 추출 + 카피 생성
         copies = {}
         if not args.no_copy:
             print()
             print("=" * 50)
-            print("  Phase 3.5: AI가 뽑은 인상적인 표현")
+            print("  Phase 3.5c: AI가 뽑은 인상적인 표현")
             print("=" * 50)
-            llm_expressions = extract_special_expressions(df)
+            t0 = time.perf_counter()
+            llm_expressions = extract_special_expressions(phrases=phrases_for_llm)
+            print(f"  ⏱ {time.perf_counter() - t0:.1f}초")
             results["llm_expressions"] = llm_expressions
             for item in llm_expressions:
                 print(f"    {item['expression']}")
@@ -89,13 +190,24 @@ def main():
                     print(f"       -> {item['reason']}")
 
             print()
+            t0 = time.perf_counter()
             copies = generate_copies(results)
+            print(f"\n  ⏱ Phase 4 (AI 카피): {time.perf_counter() - t0:.1f}초")
 
         # Phase 5: Teams 알림
         print()
+        t0 = time.perf_counter()
         send_to_teams(results, copies)
+        print(f"  ⏱ Phase 5 (Teams): {time.perf_counter() - t0:.1f}초")
 
-        print("\n처리 완료.")
+        # 신규 표현 TOP 10만 저장 (11+는 내일 재등장 가능)
+        if novel_expressions:
+            shown_phrases = [item["phrase"] for item in novel_expressions]
+            embedding_store.save_shown(shown_phrases)
+            embedding_store.mark_shown_in_vectors(shown_phrases)
+            print(f"\n  [EmbeddingStore] {len(shown_phrases)}개 신규 표현 저장 완료")
+
+        print(f"\n처리 완료. (총 {time.perf_counter() - total_start:.1f}초)")
 
     except Exception as e:
         print(f"\n[오류] 파이프라인 실행 중 예외 발생:\n{traceback.format_exc()}")

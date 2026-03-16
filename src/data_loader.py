@@ -1,3 +1,7 @@
+import json
+from datetime import datetime
+from pathlib import Path
+
 import pandas as pd
 import gspread
 from google.oauth2.service_account import Credentials
@@ -10,6 +14,10 @@ from src.config import (
     REQUIRED_COLUMNS,
     SAMPLE_CSV_PATH,
 )
+
+DATA_DIR = BASE_DIR / "data"
+REVIEWS_CACHE_PATH = DATA_DIR / "reviews_cache.parquet"
+REVIEWS_META_PATH = DATA_DIR / "reviews_meta.json"
 
 SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets.readonly",
@@ -131,11 +139,37 @@ def filter_by_date(df, target_date=None, yesterday=False):
     return filtered
 
 
-def load_data(source="csv", **kwargs):
+def _load_reviews_cache():
+    """리뷰 캐시를 로드합니다. 없으면 None."""
+    if not REVIEWS_CACHE_PATH.exists() or not REVIEWS_META_PATH.exists():
+        return None, None
+    try:
+        df = pd.read_parquet(REVIEWS_CACHE_PATH)
+        with open(REVIEWS_META_PATH, encoding="utf-8") as f:
+            meta = json.load(f)
+        return df, meta
+    except Exception:
+        return None, None
+
+
+def _save_reviews_cache(df):
+    """리뷰를 캐시에 저장합니다."""
+    DATA_DIR.mkdir(exist_ok=True)
+    df.to_parquet(REVIEWS_CACHE_PATH, index=False)
+    meta = {
+        "updated_at": datetime.now().strftime("%Y-%m-%d"),
+        "row_count": len(df),
+    }
+    with open(REVIEWS_META_PATH, "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=2)
+
+
+def load_data(source="csv", force_refresh=False, **kwargs):
     """데이터를 로드하고 검증 및 타입 변환까지 수행하는 통합 함수.
 
     Args:
         source: "csv" 또는 "sheets"
+        force_refresh: True면 sheets 캐시 무시하고 API에서 새로 받음
         **kwargs: load_from_csv 또는 load_from_sheets에 전달할 인자
 
     Returns:
@@ -144,10 +178,24 @@ def load_data(source="csv", **kwargs):
     if source == "csv":
         df = load_from_csv(**kwargs)
     elif source == "sheets":
+        today = datetime.now().strftime("%Y-%m-%d")
+        if not force_refresh:
+            cached_df, meta = _load_reviews_cache()
+            if cached_df is not None and meta and meta.get("updated_at") == today:
+                print(f"  [캐시] 리뷰 {meta.get('row_count', len(cached_df))}건 (갱신: {today})")
+                df = convert_dtypes(cached_df)
+                validate_dataframe(df)
+                return df
+
         result = load_from_sheets(**kwargs)
         if isinstance(result, dict):
-            return {name: convert_dtypes(df) for name, df in result.items()}
-        df = result
+            df = result[list(result.keys())[0]]  # 단일 시트 가정
+        else:
+            df = result
+        df = convert_dtypes(df)
+        validate_dataframe(df)
+        _save_reviews_cache(df)
+        print(f"  [캐시 저장] 리뷰 {len(df)}건 → {REVIEWS_CACHE_PATH.name}")
     else:
         raise ValueError(f"지원하지 않는 소스: {source} ('csv' 또는 'sheets'를 사용하세요)")
 

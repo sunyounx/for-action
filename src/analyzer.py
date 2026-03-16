@@ -1,5 +1,8 @@
+import hashlib
 import os
+import pickle
 from collections import Counter
+from pathlib import Path
 
 import matplotlib
 import matplotlib.pyplot as plt
@@ -11,7 +14,10 @@ from wordcloud import WordCloud
 
 import platform
 
-from src.config import OUTPUT_DIR
+from src.config import BASE_DIR, OUTPUT_DIR
+
+DATA_DIR = BASE_DIR / "data"
+KEYWORD_CACHE_PATH = DATA_DIR / "keyword_cache.pkl"
 
 if platform.system() == "Windows":
     FONT_PATH = "C:/Windows/Fonts/malgun.ttf"
@@ -27,7 +33,41 @@ NOUN_TAGS = {"NNG", "NNP"}
 ADJ_TAGS = {"VA"}
 STOPWORDS = {"것", "거", "수", "때", "듯", "중", "번", "곳", "점", "게", "좀"}
 
+# 트렌드 키워드에서 제외할 일반적 리뷰어 톤 단어
+GENERIC_KEYWORDS = {
+    "효과", "맛있다", "맛", "포장", "배송", "구매", "주문", "편하다", "좋다", "만족", "기대", "꾸준", "재구매", "추천",
+    "빠르다", "감사", "섭취", "복용", "도움", "꼼꼼", "깔끔", "제품", "리뷰", "등록", "네이버", "페이",
+}
+
 kiwi = Kiwi()
+
+_keyword_cache = {}
+_keyword_cache_dirty = False
+
+
+def _load_keyword_cache():
+    """키워드 캐시를 로드합니다."""
+    global _keyword_cache
+    if KEYWORD_CACHE_PATH.exists():
+        try:
+            with open(KEYWORD_CACHE_PATH, "rb") as f:
+                _keyword_cache = pickle.load(f)
+        except Exception:
+            _keyword_cache = {}
+
+
+def _save_keyword_cache():
+    """키워드 캐시를 저장합니다."""
+    global _keyword_cache_dirty
+    if not _keyword_cache_dirty or not _keyword_cache:
+        return
+    DATA_DIR.mkdir(exist_ok=True)
+    try:
+        with open(KEYWORD_CACHE_PATH, "wb") as f:
+            pickle.dump(_keyword_cache, f)
+        _keyword_cache_dirty = False
+    except Exception:
+        pass
 
 
 def extract_keywords(text):
@@ -40,6 +80,20 @@ def extract_keywords(text):
         elif t.tag in ADJ_TAGS and len(t.form) >= 2:
             keywords.append(t.form + "다")
     return keywords
+
+
+def extract_keywords_cached(text):
+    """extract_keywords 결과를 캐시합니다. historical_df 대량 처리 시 사용."""
+    global _keyword_cache, _keyword_cache_dirty
+    if not _keyword_cache and KEYWORD_CACHE_PATH.exists():
+        _load_keyword_cache()
+    key = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    if key in _keyword_cache:
+        return _keyword_cache[key]
+    result = extract_keywords(text)
+    _keyword_cache[key] = result
+    _keyword_cache_dirty = True
+    return result
 
 
 def frequency_analysis(df, top_n=20):
@@ -101,7 +155,7 @@ def sentiment_keywords(df, top_n=15):
     return results
 
 
-def extract_phrases(text, min_words=2, max_words=5):
+def extract_phrases(text, min_words=2, max_words=6):
     """리뷰 원문에서 카피에 활용 가능한 절(clause) 단위 표현을 추출합니다.
 
     원문을 구두점/접속 기준으로 절 단위 분리 후,
@@ -371,38 +425,82 @@ def smart_sentiment_phrases(df, top_n_per_theme=3):
     return results
 
 
-def find_new_expressions(today_df, historical_corpus, top_n=10):
-    """오늘 리뷰에서 과거 데이터에 없던 완전히 새로운 표현을 찾습니다.
+def extract_review_phrases(df):
+    """리뷰 DataFrame에서 어구를 추출하고 generic 필터를 적용합니다.
 
-    Args:
-        today_df: 오늘 리뷰 DataFrame
-        historical_corpus: 전체 과거 리뷰 텍스트가 합쳐진 단일 문자열
-        top_n: 반환할 최대 표현 수
+    Returns:
+        list[str]: 중복 제거된 어구 리스트
     """
+    phrases = []
+    for content in df["content"].dropna():
+        extracted = extract_phrases(content)
+        filtered = [p for p in extracted if not _is_generic_phrase(p)]
+        phrases.extend(filtered)
+    return list(set(phrases))
 
-    today_phrases = []
-    for content in today_df["content"]:
-        phrases = extract_phrases(content)
-        filtered = [p for p in phrases if not _is_generic_phrase(p)]
-        today_phrases.extend(filtered)
 
-    new_expressions = []
-    for phrase in set(today_phrases):
-        if phrase not in historical_corpus:
-            new_expressions.append(phrase)
+def daily_unusual_keywords(today_df, historical_df, top_n=10):
+    """과거 리뷰 전체의 IDF로 오늘 유독 두드러지는 키워드를 탐지합니다.
 
-    new_expressions = _dedupe_phrases(
-        [{"phrase": p, "score": 0} for p in new_expressions]
-    )
-    new_expressions = [item["phrase"] for item in new_expressions[:top_n]]
+    score = (오늘 빈도 / 오늘 리뷰 수) x (과거 IDF)
+    높은 score = 과거에 드물었는데 오늘 많이 나오는 키워드
+    """
+    import math
 
-    print(f"\n{'='*50}")
-    print(f"  처음 등장한 신규 표현 ({len(new_expressions)}건)")
-    print(f"{'='*50}")
-    for expr in new_expressions:
-        print(f"    🆕 {expr}")
+    hist_doc_keywords = []
+    for content in historical_df["content"].dropna():
+        kws = extract_keywords_cached(str(content))
+        hist_doc_keywords.append(set(kws))
 
-    return new_expressions
+    n_hist = len(hist_doc_keywords)
+    if n_hist == 0:
+        return pd.DataFrame()
+
+    doc_freq = Counter()
+    for doc_kws in hist_doc_keywords:
+        for kw in doc_kws:
+            doc_freq[kw] += 1
+
+    idf = {}
+    for kw, df_count in doc_freq.items():
+        idf[kw] = math.log(n_hist / df_count) + 1
+
+    max_idf = math.log(n_hist + 1) + 1
+
+    today_keywords = []
+    for content in today_df["content"].dropna():
+        today_keywords.extend(extract_keywords_cached(str(content)))
+
+    _save_keyword_cache()
+
+    today_tf = Counter(today_keywords)
+    n_today = max(len(today_df), 1)
+
+    scores = []
+    for kw, count in today_tf.items():
+        if kw in GENERIC_KEYWORDS:
+            continue
+        tf_norm = count / n_today
+        kw_idf = idf.get(kw, max_idf)
+        score = tf_norm * kw_idf
+        scores.append({
+            "keyword": kw,
+            "score": round(score, 4),
+            "today_count": count,
+            "idf": round(kw_idf, 2),
+        })
+
+    scores.sort(key=lambda x: x["score"], reverse=True)
+    result_df = pd.DataFrame(scores[:top_n])
+
+    if not result_df.empty:
+        print(f"\n[ 일간 특이 키워드 TOP {top_n} ]")
+        for _, row in result_df.iterrows():
+            bar = "█" * int(row["score"] * 20)
+            print(f"  {row['keyword']:10s} score={row['score']:.3f} "
+                  f"(오늘 {row['today_count']}회, IDF={row['idf']}) {bar}")
+
+    return result_df
 
 
 def generate_wordcloud(df, filename="wordcloud_all.png", title="전체 리뷰"):
@@ -440,12 +538,11 @@ def generate_wordcloud(df, filename="wordcloud_all.png", title="전체 리뷰"):
     return path
 
 
-def run_analysis(df, historical_corpus=None):
+def run_analysis(df):
     """전체 NLP 분석 파이프라인 실행.
 
     Args:
         df: 분석 대상 DataFrame (날짜 필터링 + 전처리 완료)
-        historical_corpus: 과거 리뷰 텍스트 (신규 표현 대조용, None이면 건너뜀)
     """
     print("=" * 50)
     print("  Phase 3: NLP 분석")
@@ -457,10 +554,6 @@ def run_analysis(df, historical_corpus=None):
 
     smart_df = smart_phrase_analysis(df)
     smart_sent = smart_sentiment_phrases(df)
-
-    new_exprs = []
-    if historical_corpus:
-        new_exprs = find_new_expressions(df, historical_corpus)
 
     print("\n[ WordCloud 생성 ]")
     generate_wordcloud(df, "wordcloud_all.png", "전체 리뷰 키워드")
@@ -481,5 +574,4 @@ def run_analysis(df, historical_corpus=None):
         "sentiment_keywords": sent_kw,
         "smart_phrases": smart_df,
         "smart_sentiment_phrases": smart_sent,
-        "new_expressions": new_exprs,
     }

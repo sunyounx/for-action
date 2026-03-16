@@ -2,6 +2,7 @@
 gspread
 google-auth
 pandas
+pyarrow
 python-dotenv
 
 # NLP Analysis
@@ -12,6 +13,9 @@ matplotlib
 
 # AI Copy Generation
 google-generativeai
+
+# Embedding (신규 표현 벡터 유사도)
+sentence-transformers
 
 # Notification
 requests

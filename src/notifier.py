@@ -54,20 +54,52 @@ def _build_message(analysis_results, copies=None):
         },
     ]
 
-    # 핵심 키워드 (FactSet)
+    # 핵심 키워드 + 트렌드 키워드 (나란히 배치)
+    left_col = []
+    right_col = []
+
     if "tfidf" in analysis_results:
         top5 = analysis_results["tfidf"].head(5)
         facts = [
-            {"title": row["keyword"], "value": f"{row['tfidf_score']:.3f}"}
+            {"title": row["keyword"], "value": f"{row['tfidf_score']*100:.1f}%"}
             for _, row in top5.iterrows()
         ]
-        body.append(_section("🔑  핵심 키워드 (TF-IDF)", [
+        left_col = _section("🔑  핵심 키워드 (TF-IDF)", [
             {"type": "FactSet", "facts": facts},
-        ]))
+        ])["items"]
+
+    if "unusual_keywords" in analysis_results and isinstance(
+        analysis_results["unusual_keywords"], pd.DataFrame
+    ) and not analysis_results["unusual_keywords"].empty:
+        uk_top5 = analysis_results["unusual_keywords"].head(5)
+        uk_facts = [
+            {"title": row["keyword"], "value": f"{row['idf']}배"}
+            for _, row in uk_top5.iterrows()
+        ]
+        right_col = _section("📈  오늘의 트렌드 키워드", [
+            {"type": "FactSet", "facts": uk_facts},
+        ])["items"]
+
+    if left_col or right_col:
+        columns = []
+        if left_col:
+            columns.append({
+                "type": "Column",
+                "width": "1",
+                "items": [{"type": "Container", "separator": True, "spacing": "Medium", "items": left_col}],
+            })
+        if right_col:
+            columns.append({
+                "type": "Column",
+                "width": "1",
+                "items": [{"type": "Container", "separator": True, "spacing": "Medium", "items": right_col}],
+            })
+        if columns:
+            body.append({"type": "ColumnSet", "columns": columns})
 
     # AI가 뽑은 인상적인 표현
     if "llm_expressions" in analysis_results and analysis_results["llm_expressions"]:
-        top5 = analysis_results["llm_expressions"][:5]
+        top5 = analysis_results["llm_expressions"][:10]
         items = [
             {
                 "type": "TextBlock",
@@ -79,19 +111,19 @@ def _build_message(analysis_results, copies=None):
         ]
         body.append(_section("✨  오늘의 인상적인 표현", items))
 
-    # 처음 등장한 신규 표현
-    if "new_expressions" in analysis_results and analysis_results["new_expressions"]:
-        top5 = analysis_results["new_expressions"][:5]
+    # 의미적 신규 표현 (벡터 유사도 기반)
+    if "novel_expressions" in analysis_results and analysis_results["novel_expressions"]:
+        top5 = analysis_results["novel_expressions"][:10]
         items = [
             {
                 "type": "TextBlock",
-                "text": f"🆕  {expr}",
+                "text": f"🆕  {item['phrase']}",
                 "wrap": True,
                 "spacing": "Small",
             }
-            for expr in top5
+            for item in top5
         ]
-        body.append(_section("🔍  처음 등장한 신규 표현", items))
+        body.append(_section("🔍  의미적 신규 표현", items))
 
     # AI 카피 (핵심 2개 페르소나)
     TEAMS_PERSONAS = {"광고 카피라이터", "숏폼 영상 후킹"}
