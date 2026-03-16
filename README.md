@@ -31,9 +31,9 @@ copy-keyword-automation/
 │   ├── config.py            # 설정 및 환경변수 관리
 │   ├── data_loader.py       # 데이터 로딩 (CSV / Google Sheets) + 날짜 필터링
 │   ├── preprocessor.py      # 텍스트 전처리
-│   ├── analyzer.py          # NLP 분석 (빈도, TF-IDF, 테마별 표현, WordCloud)
-│   ├── copy_generator.py    # AI 카피 생성 (Gemini Few-Shot + Persona)
-│   └── notifier.py          # Teams Webhook 알림 (분석 결과 + 에러)
+│   ├── analyzer.py          # NLP 분석 (빈도, TF-IDF, 테마별 표현, 신규 표현, WordCloud)
+│   ├── copy_generator.py    # AI 표현 추출 + 카피 생성 (Gemini 2.5 Flash)
+│   └── notifier.py          # Teams Adaptive Card 알림 (분석 결과 + 에러)
 ├── credentials/             # Google 서비스 계정 키 (git 제외)
 └── output/                  # 분석 결과물 (WordCloud 등, git 제외)
 ```
@@ -50,13 +50,16 @@ source .venv/bin/activate     # Mac/Linux
 # 2. 기본 실행 (CSV, 전체 리뷰)
 python main.py
 
-# 3. 오늘 리뷰만 분석 (Google Sheets)
+# 3. 어제 리뷰만 분석 (매일 자동 실행용)
+python main.py --source sheets --yesterday
+
+# 4. 오늘 리뷰만 분석
 python main.py --source sheets --today-only
 
-# 4. 특정 날짜 리뷰만 분석
+# 5. 특정 날짜 리뷰만 분석
 python main.py --source sheets --date 2026-03-14
 
-# 5. AI 카피 생성 없이 분석만
+# 6. AI 카피 생성 없이 분석만
 python main.py --no-copy
 ```
 
@@ -97,7 +100,7 @@ schtasks /create /tn "KeywordAutomation" /tr "C:\Users\Echo\Desktop\Project\copy
 ```
 Phase 1: 데이터 로딩
   ├── CSV 파일 (sample.csv)
-  └── Google Sheets (서비스 계정 인증, 추후 연동)
+  └── Google Sheets (서비스 계정 인증)
       ↓
 Phase 2: 전처리
   ├── 반복 특수문자/이모티콘 정리
@@ -109,21 +112,20 @@ Phase 3: NLP 분석
   ├── TF-IDF 분석
   ├── 감정별 키워드 (긍정/중립/부정)
   ├── 테마별 특별한 표현 (IDF 희귀성 + Generic Stoplist + 자동 분류)
-  │     ├── 효과·변화
-  │     ├── 맛·식감
-  │     ├── 패키징·배송
-  │     ├── 가격·가성비
-  │     └── 재구매·추천
+  ├── 역사 대비 신규 표현 탐지 (전체 리뷰 코퍼스 대조)
   └── WordCloud 시각화 (전체/감정별)
       ↓
-Phase 4: AI 카피 생성 (Gemini API)
+Phase 3.5: AI 인상적인 표현 추출 (Gemini 1회 호출)
+  └── 리뷰 원문에서 광고 소재용 특별한 표현 직접 추출
+      ↓
+Phase 4: AI 카피 생성 (Gemini 통합 1회 호출)
   ├── 20대 여성 인스타그램
   ├── 30~40대 여성 블로그
   ├── 광고 카피라이터
   └── 숏폼 영상 후킹
       ↓
-Phase 5: Teams 알림 (Webhook)
-  └── 분석 결과 + 생성 카피를 Teams 채널에 자동 발송
+Phase 5: Teams 알림 (Adaptive Card)
+  └── 핵심 키워드 + 인상적 표현 + 신규 표현 + AI 카피
 ```
 
 ---
@@ -137,6 +139,7 @@ Phase 5: Teams 알림 (Webhook)
 | **단순 등장 빈도** | 가장 많이 언급된 키워드 추출 |
 | **TF-IDF** | 해당 소재 & 상품에서 유독 강조되는 키워드 추출 |
 | **테마별 스마트 표현** | IDF 희귀성 기반으로 뻔하지 않은 특별한 표현을 테마별로 추출 |
+| **역사 대비 신규 표현** | 전체 리뷰(33K+) 코퍼스와 대조하여 오늘 처음 등장한 표현만 탐지 |
 | **감성 분석** | 긍정 리뷰의 소구점 & 중립/부정 리뷰의 Pain Point 발굴 |
 | **WordCloud** | 분석 결과 시각화 |
 
@@ -144,8 +147,9 @@ Phase 5: Teams 알림 (Webhook)
 
 | 기법 | 설명 |
 | :--- | :--- |
+| **AI 인상적 표현 추출** | Gemini로 리뷰 원문에서 광고 소재용 특별한 표현을 직접 추출 |
 | **Few-Shot Prompting** | 추출된 키워드 + 테마별 표현을 바탕으로 카피 생성 |
-| **Persona Switching** | 4개 페르소나별 톤앤매너 자동 전환 |
+| **Persona Switching** | 4개 페르소나별 톤앤매너 자동 전환 (통합 1회 호출) |
 | **RAG** *(추후 개발 예정)* | 과거 성과 카피 데이터를 VectorDB에 적재 → 유사 성공 사례 참고 |
 
 ---
@@ -158,7 +162,7 @@ Phase 5: Teams 알림 (Webhook)
 | **언어** | Python 3.12 |
 | **NLP** | kiwipiepy (형태소 분석), Scikit-learn (TF-IDF) |
 | **시각화** | WordCloud, matplotlib |
-| **AI 카피** | Gemini 2.0 Flash (google-generativeai) |
+| **AI 카피** | Gemini 2.5 Flash (google-generativeai) |
 | **데이터** | Google Sheets (gspread) / CSV |
 | **알림** | Teams Power Automate Workflow Webhook |
 | **스케줄링** | GitHub Actions (매일 KST 10:00) |
@@ -192,11 +196,13 @@ TEAMS_WEBHOOK_URL=            # Teams Power Automate Workflow Webhook URL
 | :--- | :--- |
 | Step 1. 환경 구축 | 완료 |
 | Step 2. 키워드 엔진 | 완료 |
-| Step 3. 카피 생성 엔진 | 완료 (API 할당량 복구 후 테스트 필요) |
-| Step 4. Teams 채널 연동 | 완료 (n-gram 어구 단위 + 에러 알림) |
-| Step 5. 날짜 필터링 + CLI | 완료 (`--today-only`, `--date`, `--no-copy`) |
+| Step 3. 카피 생성 엔진 | 완료 (Gemini 2.5 Flash, 통합 2회 호출) |
+| Step 4. Teams 채널 연동 | 완료 (Adaptive Card UI, 에러 알림) |
+| Step 5. 날짜 필터링 + CLI | 완료 (`--yesterday`, `--today-only`, `--date`, `--no-copy`) |
 | Step 6. 자동 스케줄링 | 완료 (GitHub Actions, 매일 KST 10:00) |
-| Step 7. Google Sheets 실연동 | 회사에서 서비스 계정 설정 후 전환 |
+| Step 7. Google Sheets 실연동 | 완료 (서비스 계정 + gspread) |
 | Step 8. Teams 채팅 연동 | 회사에서 Power Automate 플로우 수정 |
 | Step 9. AI 카피 인터랙션 | 팀 논의 후 결정 (방법 A/B) |
 | Step 10. 검증 및 수정 | 예정 |
+| Step 11. AI 표현 추출 + 신규 표현 | 완료 (LLM 직접 추출 + 역사 코퍼스 대조) |
+| Step 12. Gemini API 최적화 | 완료 (5회→2회 호출, 쿼터 초과 즉시 건너뜀) |

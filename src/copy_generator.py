@@ -1,21 +1,110 @@
+import time
+
 import google.generativeai as genai
 import pandas as pd
 
 from src.config import GEMINI_API_KEY
 
 genai.configure(api_key=GEMINI_API_KEY)
-model = genai.GenerativeModel("gemini-2.0-flash")
+model = genai.GenerativeModel("gemini-2.5-flash")
 
 PERSONAS = {
-    "20대 여성 인스타그램": "20대 여성이 인스타그램에서 쓸 법한 캐주얼하고 감성적인 말투로 작성해줘. 이모지와 줄임말을 자연스럽게 사용해.",
-    "30~40대 여성 블로그": "30~40대 여성이 네이버 블로그에서 솔직하게 후기를 쓰는 말투로 작성해줘. 신뢰감 있고 진정성 있게.",
-    "광고 카피라이터": "전문 광고 카피라이터처럼 짧고 임팩트 있는 한 줄 카피를 작성해줘. 소비자의 욕구를 자극하는 문구로.",
-    "숏폼 영상 후킹": "틱톡/릴스 숏폼 영상의 첫 3초 후킹 멘트로 작성해줘. 궁금증을 유발하고 스크롤을 멈추게 하는 문구로.",
+    "20대 여성 인스타그램": "20대 여성이 인스타그램에서 쓸 법한 캐주얼하고 감성적인 말투. 이모지와 줄임말 자연스럽게 사용.",
+    "30~40대 여성 블로그": "30~40대 여성이 네이버 블로그에서 솔직하게 쓰는 후기 말투. 신뢰감 있고 진정성 있게.",
+    "광고 카피라이터": "전문 광고 카피라이터처럼 짧고 임팩트 있는 한 줄 카피. 소비자의 욕구를 자극하는 문구.",
+    "숏폼 영상 후킹": "틱톡/릴스 숏폼 영상의 첫 3초 후킹 멘트. 궁금증을 유발하고 스크롤을 멈추게 하는 문구.",
 }
 
 
-def _build_fewshot_prompt(keywords, phrases_by_theme, persona_name, persona_desc):
-    """Few-Shot 프롬프트를 구성합니다."""
+def _call_gemini(prompt, label="Gemini"):
+    """Gemini API를 호출하고, 일시적 Rate Limit 시에만 재시도합니다."""
+    for attempt in range(3):
+        try:
+            response = model.generate_content(prompt)
+            return response.text.strip()
+        except Exception as e:
+            err_str = str(e)
+            if "quota" in err_str.lower() or "billing" in err_str.lower():
+                print(f"  [{label}] API 쿼터 초과 - 재시도 없이 건너뜁니다.")
+                return None
+            if "429" in err_str and attempt < 2:
+                wait = 10 * (attempt + 1)
+                print(f"  [{label}] Rate Limit - {wait}초 대기 후 재시도... ({attempt + 1}/3)")
+                time.sleep(wait)
+            else:
+                print(f"  [{label}] 오류: {err_str.split(chr(10))[0]}")
+                return None
+    return None
+
+
+def extract_special_expressions(df, max_reviews=100, top_n=10):
+    """[API 호출 1/2] 리뷰 원문에서 광고에 쓸 만한 인상적인 표현을 추출합니다."""
+    reviews = df["content"].dropna().tolist()[:max_reviews]
+    if not reviews:
+        return []
+
+    review_block = "\n".join(f"- {r}" for r in reviews)
+
+    prompt = f"""아래는 뷰티/건강기능식품의 고객 리뷰 {len(reviews)}건입니다.
+이 중에서 광고 카피 소재로 직접 활용할 수 있는, 인상적이고 독특한 고객 표현을 최대 {top_n}개 뽑아주세요.
+
+선정 기준:
+- "좋아요", "맛있어요", "배송 빨라요", "효과 좋아요" 같은 뻔한 표현은 반드시 제외
+- 구체적 경험 묘사 (Before→After 변화, 신체 부위 구체 언급)
+- 생생한 비유, 감탄, 감정 표현
+- 개인적 스토리가 담긴 문장
+- 원문 그대로 인용 (절대 수정하지 말 것)
+
+출력 형식 (반드시 이 형식을 지켜주세요):
+1. 표현 | 선정이유
+2. 표현 | 선정이유
+...
+
+---
+리뷰:
+{review_block}"""
+
+    text = _call_gemini(prompt, "표현 추출")
+    if not text:
+        return []
+
+    results = []
+    for line in text.split("\n"):
+        line = line.strip()
+        if not line or not line[0].isdigit():
+            continue
+        line = line.lstrip("0123456789.)")
+        parts = line.split("|", 1)
+        expr = parts[0].strip().strip('"').strip("'")
+        reason = parts[1].strip() if len(parts) > 1 else ""
+        if expr:
+            results.append({"expression": expr, "reason": reason})
+
+    return results[:top_n]
+
+
+def generate_copies(analysis_results, personas=None):
+    """[API 호출 2/2] 모든 페르소나의 카피를 1회 호출로 생성합니다."""
+    if personas is None:
+        personas = PERSONAS
+
+    keywords = []
+    if "tfidf" in analysis_results and isinstance(analysis_results["tfidf"], pd.DataFrame):
+        keywords = analysis_results["tfidf"]["keyword"].tolist()[:10]
+
+    phrases_by_theme = {}
+    if "smart_phrases" in analysis_results and isinstance(analysis_results["smart_phrases"], pd.DataFrame):
+        sp_df = analysis_results["smart_phrases"]
+        for theme in sp_df["theme"].unique():
+            subset = sp_df[sp_df["theme"] == theme]
+            phrases_by_theme[theme] = subset["phrase"].tolist()[:3]
+
+    if not keywords:
+        print("[경고] 키워드가 없어 카피 생성을 건너뜁니다.")
+        return {}
+
+    keyword_text = ", ".join(keywords[:10])
+
     theme_text = ""
     for theme, phrases in phrases_by_theme.items():
         phrase_list = [p["phrase"] if isinstance(p, dict) else p for p in phrases]
@@ -23,7 +112,9 @@ def _build_fewshot_prompt(keywords, phrases_by_theme, persona_name, persona_desc
         for p in phrase_list[:3]:
             theme_text += f"    - {p}\n"
 
-    keyword_text = ", ".join(keywords[:10])
+    persona_block = ""
+    for name, desc in personas.items():
+        persona_block += f"\n### {name}\n설명: {desc}\n"
 
     prompt = f"""당신은 뷰티/건강기능식품 브랜드의 마케팅 카피를 작성하는 전문가입니다.
 
@@ -35,84 +126,65 @@ def _build_fewshot_prompt(keywords, phrases_by_theme, persona_name, persona_desc
 [ 테마별 고객 표현 ]
 {theme_text}
 
-[ 페르소나 ]
-{persona_desc}
+아래 {len(personas)}개 페르소나 각각에 맞는 광고 카피를 5개씩 생성해주세요.
 
-위 키워드와 고객 표현을 활용하여, 아래 조건에 맞는 광고 카피 5개를 생성해주세요:
-
+조건:
 1. 고객의 실제 언어를 살려서 공감을 유도할 것
 2. 각 카피는 한 문장 또는 두 문장 이내로 작성
 3. 핵심 키워드를 자연스럽게 포함할 것
-4. 페르소나({persona_name})에 맞는 톤앤매너를 유지할 것
-5. 번호를 매겨서 출력할 것
+4. 각 페르소나의 톤앤매너를 철저히 유지할 것
 
-예시 (참고용):
-1. 40대, 피부과 대신 선택한 뮤신 딥글로우 - 탄력이 달라졌어요
-2. 오후 2시, 나만의 피부 루틴이 시작됩니다
+출력 형식 (반드시 이 형식을 지켜주세요):
+각 페르소나별로 "### 페르소나명" 헤더 후 번호가 매겨진 카피 5개.
+
+{persona_block}
 
 ---
 
-광고 카피 5개:"""
+각 페르소나별 광고 카피 5개:"""
 
-    return prompt
+    print("=" * 50)
+    print("  Phase 4: AI 카피 생성 (통합 1회 호출)")
+    print("=" * 50)
 
-
-def generate_copies(analysis_results, personas=None):
-    """분석 결과를 기반으로 페르소나별 광고 카피를 생성합니다.
-
-    Args:
-        analysis_results: run_analysis()의 반환값
-        personas: 사용할 페르소나 dict. None이면 전체 PERSONAS 사용.
-
-    Returns:
-        {페르소나명: 생성된 카피 텍스트} dict
-    """
-    if personas is None:
-        personas = PERSONAS
-
-    keywords = []
-    if "tfidf" in analysis_results and isinstance(analysis_results["tfidf"], pd.DataFrame):
-        keywords = analysis_results["tfidf"]["keyword"].tolist()[:10]
-
-    phrases_by_theme = {}
-    if "smart_phrases" in analysis_results and isinstance(analysis_results["smart_phrases"], pd.DataFrame):
-        df = analysis_results["smart_phrases"]
-        for theme in df["theme"].unique():
-            subset = df[df["theme"] == theme]
-            phrases_by_theme[theme] = subset["phrase"].tolist()[:3]
-
-    if not keywords:
-        print("[경고] 키워드가 없어 카피 생성을 건너뜁니다.")
+    text = _call_gemini(prompt, "카피 생성")
+    if not text:
         return {}
 
-    print("=" * 50)
-    print("  Phase 4: AI 카피 생성")
-    print("=" * 50)
+    results = _parse_persona_copies(text, list(personas.keys()))
 
-    results = {}
-    for persona_name, persona_desc in personas.items():
+    for persona_name, copy_text in results.items():
         print(f"\n  [ {persona_name} ]")
         print(f"  {'─' * 40}")
+        print(f"{copy_text}\n")
 
-        prompt = _build_fewshot_prompt(keywords, phrases_by_theme, persona_name, persona_desc)
+    return results
 
-        import time
-        for attempt in range(3):
-            try:
-                response = model.generate_content(prompt)
-                text = response.text.strip()
-                results[persona_name] = text
-                print(f"{text}\n")
+
+def _parse_persona_copies(text, persona_names):
+    """통합 응답에서 페르소나별 카피를 파싱합니다."""
+    results = {}
+    lines = text.split("\n")
+    current_persona = None
+    current_lines = []
+
+    for line in lines:
+        stripped = line.strip()
+        matched_persona = None
+        for name in persona_names:
+            if name in stripped and (stripped.startswith("#") or stripped.startswith("**")):
+                matched_persona = name
                 break
-            except Exception as e:
-                if "429" in str(e) and attempt < 2:
-                    wait = 35 * (attempt + 1)
-                    print(f"  [Rate Limit] {wait}초 대기 후 재시도... ({attempt + 1}/3)")
-                    time.sleep(wait)
-                else:
-                    error_msg = str(e).split("\n")[0]
-                    results[persona_name] = f"[오류] {error_msg}"
-                    print(f"  [오류] {error_msg}\n")
-                    break
+
+        if matched_persona:
+            if current_persona and current_lines:
+                results[current_persona] = "\n".join(current_lines).strip()
+            current_persona = matched_persona
+            current_lines = []
+        elif current_persona and stripped:
+            current_lines.append(stripped)
+
+    if current_persona and current_lines:
+        results[current_persona] = "\n".join(current_lines).strip()
 
     return results

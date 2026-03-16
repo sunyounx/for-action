@@ -129,39 +129,93 @@ def extract_phrases(text, min_words=2, max_words=5):
     return phrases
 
 
-# --- 뻔한 표현 필터 (유한한 리스트, 관리 용이) ---
-GENERIC_WORDS = {
-    "좋아요", "좋습니다", "좋다", "좋아", "좋고",
-    "맛있어요", "맛있습니다", "맛있다", "맛있고",
-    "먹고", "먹어요", "먹습니다", "먹는",
-    "배송", "빠르고", "빠르네요", "빨라요",
+# --- 뻔한 표현 필터 ---
+# 부분 매칭으로 사용: 단어 안에 이 문자열이 포함되면 generic
+GENERIC_STEMS = {
+    "좋아", "좋습니", "좋다", "좋고", "좋은", "좋네", "좋겠",
+    "맛있", "맛나", "맛도",
+    "먹고", "먹어", "먹습니", "먹는", "먹기", "먹을", "먹으",
+    "배송", "빠르", "빨라",
     "포장", "꼼꼼", "깔끔",
-    "구매", "주문", "시켰어요", "샀어요",
-    "추천", "만족", "감사",
-    "잘받았어요", "잘먹고", "잘왔고",
+    "구매", "주문", "시켰", "시킬", "샀어", "샀는",
+    "추천", "만족", "감사", "감동",
+    "편하", "편해", "편리",
+    "재구매", "재주문",
+    "효과", "도움",
+    "기대", "기대하", "기대해", "기대됩",
+    "꾸준", "열심", "매일",
+    "섭취", "복용",
+    "잘", "또", "더",
+    "있습니", "있어요", "있는",
+    "합니다", "해요", "하고",
+    "같아요", "같습니", "듯",
+    "아직", "정도", "조금", "많이", "너무",
+}
+
+# 완전한 뻔한 구문 패턴 (이 패턴과 유사하면 제거)
+GENERIC_PHRASES = {
+    "또 주문", "또 구매", "또 시킬", "또 시켰",
+    "잘 먹", "잘 받", "잘 왔", "잘 도착", "잘 섭취",
+    "먹고 있", "먹어보", "먹어볼",
+    "효과가 있", "효과를 기대", "효과는 아직", "효과 좋",
+    "효과가 뒤", "효과가 나",
+    "피부가 좋아", "피부에 좋",
+    "좋아지는거 같", "좋아진 것 같", "좋아진거 같",
+    "좋겠어요", "좋겠네요",
+    "모르겠", "모르겠어", "아직 모르",
+    "열심히 먹", "열심히 머",
+    "꾸준히 먹", "꾸준히 복용", "꾸준히 잘", "꾸준히 섭취",
+    "계속 먹", "계속 복용",
+    "선물로", "선물 했", "선물해",
+    "다시 구매", "다시 주문",
+    "좋다고 해서", "좋다길래",
+    "먹어보려", "먹어볼려", "먹을려",
+    "마음으로 구매", "마음으로 주문",
 }
 
 # --- 테마 사전 (POS 보조 + 키워드 매칭) ---
 THEME_KEYWORDS = {
-    "효과·변화": {"피부", "탄력", "윤곽", "주름", "생기", "혈색", "환하", "맑", "보들",
-                "촉촉", "건조", "푸석", "모공", "각질", "변화", "달라", "좋아지"},
-    "맛·식감": {"자두", "키위", "복숭아", "맛", "달달", "상큼", "쫀득", "탱글", "젤리",
-              "새콤", "거부감", "먹기"},
+    "효과·변화": {"탄력", "윤곽", "주름", "생기", "혈색", "환하", "맑",
+                "보들", "부드러", "촉촉", "건조", "푸석", "모공", "각질",
+                "달라", "젊어", "재생", "클리어", "피부결", "광채"},
+    "맛·식감": {"자두", "키위", "복숭아", "달달", "상큼", "쫀득", "탱글", "젤리",
+              "새콤", "거부감"},
     "패키징·배송": {"케이스", "상자", "언박싱", "고급지", "이쁘", "예쁘", "보라색",
-                 "휴대", "간편", "소포장"},
-    "가격·가성비": {"가격", "비싸", "저렴", "부담", "아쉬", "양", "적"},
-    "재구매·추천": {"재구매", "재주문", "또", "선물", "지인", "소개", "엄마"},
+                 "소포장"},
+    "가격·가성비": {"비싸", "저렴", "부담", "아쉬"},
+    "재구매·추천": {"지인", "소개"},
 }
 
 
-def _contains_generic_only(phrase):
-    """구(phrase)가 뻔한 표현으로만 이루어져 있는지 확인."""
+def _is_generic_phrase(phrase):
+    """구(phrase)가 뻔한 표현인지 판별 (패턴 매칭 + 비율 기반)."""
+    # 1) 뻔한 구문 패턴에 직접 매칭
+    for pattern in GENERIC_PHRASES:
+        if pattern in phrase:
+            return True
+
+    # 2) 단어별 generic 비율 체크 — 과반수가 generic이면 뻔한 표현
     words = phrase.split()
-    for word in words:
-        is_generic = any(g in word for g in GENERIC_WORDS)
-        if not is_generic:
-            return False
-    return True
+    if not words:
+        return True
+    generic_count = sum(
+        1 for w in words if any(g in w for g in GENERIC_STEMS)
+    )
+    ratio = generic_count / len(words)
+    if ratio >= 0.6:
+        return True
+
+    # 3) 너무 짧은 표현 (2어절 이하)이면서 구체적 단어가 없으면 제거
+    if len(words) <= 2:
+        has_specific = any(
+            kw in phrase
+            for keywords in THEME_KEYWORDS.values()
+            for kw in keywords
+        )
+        if not has_specific:
+            return True
+
+    return False
 
 
 def _classify_theme(phrase):
@@ -192,17 +246,39 @@ def _compute_phrase_idf(all_review_phrases):
     return idf
 
 
+def _dedupe_phrases(phrase_items, similarity_threshold=0.7):
+    """유사 표현 중복 제거 (글자 겹침 비율 기반). score가 높은 것 우선."""
+    if not phrase_items:
+        return phrase_items
+    kept = []
+    for item in phrase_items:
+        p = item["phrase"]
+        p_chars = set(p.replace(" ", ""))
+        is_dup = False
+        for existing in kept:
+            e_chars = set(existing["phrase"].replace(" ", ""))
+            overlap = len(p_chars & e_chars)
+            smaller = min(len(p_chars), len(e_chars))
+            if smaller > 0 and overlap / smaller >= similarity_threshold:
+                is_dup = True
+                break
+        if not is_dup:
+            kept.append(item)
+    return kept
+
+
 def smart_phrase_analysis(df, top_n_per_theme=5):
     """테마별 + IDF 희귀성 기반 스마트 구(phrase) 분석.
 
     1. Generic Stoplist로 뻔한 표현 필터링
     2. IDF로 희귀성 스코어링
-    3. 테마별 자동 분류 후 각 테마 내 상위 표현 추출
+    3. 유사 표현 중복 제거
+    4. 테마별 자동 분류 후 각 테마 내 상위 표현 추출
     """
     per_review_phrases = []
     for content in df["content"]:
         phrases = extract_phrases(content)
-        filtered = [p for p in phrases if not _contains_generic_only(p)]
+        filtered = [p for p in phrases if not _is_generic_phrase(p)]
         per_review_phrases.append(filtered)
 
     all_phrases_flat = [p for phrases in per_review_phrases for p in phrases]
@@ -223,6 +299,7 @@ def smart_phrase_analysis(df, top_n_per_theme=5):
 
     for theme in themed:
         themed[theme].sort(key=lambda x: x["score"], reverse=True)
+        themed[theme] = _dedupe_phrases(themed[theme])
         themed[theme] = themed[theme][:top_n_per_theme]
 
     theme_order = ["효과·변화", "맛·식감", "패키징·배송", "가격·가성비", "재구매·추천", "기타"]
@@ -258,7 +335,7 @@ def smart_sentiment_phrases(df, top_n_per_theme=3):
         per_review = []
         for content in subset["content"]:
             phrases = extract_phrases(content)
-            filtered = [p for p in phrases if not _contains_generic_only(p)]
+            filtered = [p for p in phrases if not _is_generic_phrase(p)]
             per_review.append(filtered)
 
         all_flat = [p for phrases in per_review for p in phrases]
@@ -278,6 +355,7 @@ def smart_sentiment_phrases(df, top_n_per_theme=3):
 
         for theme in themed:
             themed[theme].sort(key=lambda x: x["score"], reverse=True)
+            themed[theme] = _dedupe_phrases(themed[theme])
             themed[theme] = themed[theme][:top_n_per_theme]
 
         label = "소구점" if sentiment == "긍정" else "Pain Point"
@@ -291,6 +369,40 @@ def smart_sentiment_phrases(df, top_n_per_theme=3):
         results[sentiment] = themed
 
     return results
+
+
+def find_new_expressions(today_df, historical_corpus, top_n=10):
+    """오늘 리뷰에서 과거 데이터에 없던 완전히 새로운 표현을 찾습니다.
+
+    Args:
+        today_df: 오늘 리뷰 DataFrame
+        historical_corpus: 전체 과거 리뷰 텍스트가 합쳐진 단일 문자열
+        top_n: 반환할 최대 표현 수
+    """
+
+    today_phrases = []
+    for content in today_df["content"]:
+        phrases = extract_phrases(content)
+        filtered = [p for p in phrases if not _is_generic_phrase(p)]
+        today_phrases.extend(filtered)
+
+    new_expressions = []
+    for phrase in set(today_phrases):
+        if phrase not in historical_corpus:
+            new_expressions.append(phrase)
+
+    new_expressions = _dedupe_phrases(
+        [{"phrase": p, "score": 0} for p in new_expressions]
+    )
+    new_expressions = [item["phrase"] for item in new_expressions[:top_n]]
+
+    print(f"\n{'='*50}")
+    print(f"  처음 등장한 신규 표현 ({len(new_expressions)}건)")
+    print(f"{'='*50}")
+    for expr in new_expressions:
+        print(f"    🆕 {expr}")
+
+    return new_expressions
 
 
 def generate_wordcloud(df, filename="wordcloud_all.png", title="전체 리뷰"):
@@ -328,8 +440,13 @@ def generate_wordcloud(df, filename="wordcloud_all.png", title="전체 리뷰"):
     return path
 
 
-def run_analysis(df):
-    """전체 NLP 분석 파이프라인 실행."""
+def run_analysis(df, historical_corpus=None):
+    """전체 NLP 분석 파이프라인 실행.
+
+    Args:
+        df: 분석 대상 DataFrame (날짜 필터링 + 전처리 완료)
+        historical_corpus: 과거 리뷰 텍스트 (신규 표현 대조용, None이면 건너뜀)
+    """
     print("=" * 50)
     print("  Phase 3: NLP 분석")
     print("=" * 50)
@@ -340,6 +457,10 @@ def run_analysis(df):
 
     smart_df = smart_phrase_analysis(df)
     smart_sent = smart_sentiment_phrases(df)
+
+    new_exprs = []
+    if historical_corpus:
+        new_exprs = find_new_expressions(df, historical_corpus)
 
     print("\n[ WordCloud 생성 ]")
     generate_wordcloud(df, "wordcloud_all.png", "전체 리뷰 키워드")
@@ -360,4 +481,5 @@ def run_analysis(df):
         "sentiment_keywords": sent_kw,
         "smart_phrases": smart_df,
         "smart_sentiment_phrases": smart_sent,
+        "new_expressions": new_exprs,
     }

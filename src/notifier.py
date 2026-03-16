@@ -7,60 +7,117 @@ import requests
 from src.config import TEAMS_WEBHOOK_URL
 
 
+def _section(title, items, icon="▪"):
+    """섹션 하나를 Container로 구성합니다."""
+    return {
+        "type": "Container",
+        "separator": True,
+        "spacing": "Medium",
+        "items": [
+            {
+                "type": "TextBlock",
+                "text": title,
+                "weight": "Bolder",
+                "size": "Medium",
+                "spacing": "Small",
+            },
+            *items,
+        ],
+    }
+
+
 def _build_message(analysis_results, copies=None):
     """분석 결과를 Teams Adaptive Card 형식으로 구성합니다."""
     today = datetime.now().strftime("%Y-%m-%d")
 
     body = [
         {
-            "type": "TextBlock",
-            "size": "Large",
-            "weight": "Bolder",
-            "text": f"키워드 & 카피 인사이트 리포트 ({today})",
+            "type": "Container",
+            "style": "emphasis",
+            "bleed": True,
+            "items": [
+                {
+                    "type": "TextBlock",
+                    "text": f"📊  키워드 & 카피 인사이트 리포트",
+                    "size": "Large",
+                    "weight": "Bolder",
+                    "horizontalAlignment": "Center",
+                },
+                {
+                    "type": "TextBlock",
+                    "text": today,
+                    "horizontalAlignment": "Center",
+                    "isSubtle": True,
+                    "spacing": "None",
+                },
+            ],
         },
     ]
 
-    # TF-IDF 핵심 키워드
+    # 핵심 키워드 (FactSet)
     if "tfidf" in analysis_results:
         top5 = analysis_results["tfidf"].head(5)
-        tfidf_text = " / ".join(
-            f"**{row['keyword']}**({row['tfidf_score']:.3f})"
+        facts = [
+            {"title": row["keyword"], "value": f"{row['tfidf_score']:.3f}"}
             for _, row in top5.iterrows()
-        )
-        body.append({
-            "type": "TextBlock",
-            "text": f"**TF-IDF 핵심 키워드:** {tfidf_text}",
-            "wrap": True,
-        })
+        ]
+        body.append(_section("🔑  핵심 키워드 (TF-IDF)", [
+            {"type": "FactSet", "facts": facts},
+        ]))
 
-    # 테마별 특별한 표현 (n-gram)
-    if "smart_phrases" in analysis_results and isinstance(analysis_results["smart_phrases"], pd.DataFrame) and len(analysis_results["smart_phrases"]) > 0:
-        df = analysis_results["smart_phrases"]
-        theme_text = ""
-        for theme in df["theme"].unique():
-            subset = df[df["theme"] == theme]
-            phrases = subset["phrase"].tolist()[:3]
-            theme_text += f"\n\n**[{theme}]**\n\n"
-            for p in phrases:
-                theme_text += f"- {p}\n"
-        body.append({
-            "type": "TextBlock",
-            "text": f"**테마별 특별한 표현**{theme_text}",
-            "wrap": True,
-        })
-
-    # AI 생성 카피
-    if copies:
-        copies_text = ""
-        for persona, text in copies.items():
-            if "[오류]" not in text:
-                copies_text += f"\n\n**{persona}**\n\n{text}\n"
-        if copies_text:
-            body.append({
+    # AI가 뽑은 인상적인 표현
+    if "llm_expressions" in analysis_results and analysis_results["llm_expressions"]:
+        top5 = analysis_results["llm_expressions"][:5]
+        items = [
+            {
                 "type": "TextBlock",
-                "text": f"**AI 생성 카피**{copies_text}",
+                "text": f"💎  {item['expression']}",
                 "wrap": True,
+                "spacing": "Small",
+            }
+            for item in top5
+        ]
+        body.append(_section("✨  오늘의 인상적인 표현", items))
+
+    # 처음 등장한 신규 표현
+    if "new_expressions" in analysis_results and analysis_results["new_expressions"]:
+        top5 = analysis_results["new_expressions"][:5]
+        items = [
+            {
+                "type": "TextBlock",
+                "text": f"🆕  {expr}",
+                "wrap": True,
+                "spacing": "Small",
+            }
+            for expr in top5
+        ]
+        body.append(_section("🔍  처음 등장한 신규 표현", items))
+
+    # AI 카피 (핵심 2개 페르소나)
+    TEAMS_PERSONAS = {"광고 카피라이터", "숏폼 영상 후킹"}
+    if copies:
+        copy_items = []
+        for persona, text in copies.items():
+            if persona not in TEAMS_PERSONAS or "[오류]" in text:
+                continue
+            lines = [l.strip() for l in text.split("\n") if l.strip()][:3]
+            copy_items.append({
+                "type": "TextBlock",
+                "text": f"**{persona}**",
+                "weight": "Bolder",
+                "spacing": "Medium",
+                "size": "Small",
             })
+            for i, line in enumerate(lines, 1):
+                clean = line.lstrip("0123456789.) ")
+                copy_items.append({
+                    "type": "TextBlock",
+                    "text": f"{i}. {clean}",
+                    "wrap": True,
+                    "spacing": "Small",
+                })
+        if copy_items:
+            body.append(_section("✍️  AI 생성 카피", copy_items))
 
     card = {
         "type": "message",

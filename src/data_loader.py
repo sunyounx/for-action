@@ -48,15 +48,26 @@ def load_from_sheets(url=None, worksheet_name=None):
     client = gspread.authorize(credentials)
     spreadsheet = client.open_by_url(url)
 
+    def _ws_to_df(ws):
+        rows = ws.get_all_values()
+        if not rows:
+            return pd.DataFrame()
+        headers = rows[0]
+        # 빈 헤더 열 제거
+        valid_cols = [i for i, h in enumerate(headers) if h.strip()]
+        df = pd.DataFrame(rows[1:], columns=headers)
+        df = df.iloc[:, valid_cols]
+        return df
+
     if worksheet_name:
         ws = spreadsheet.worksheet(worksheet_name)
-        return pd.DataFrame(ws.get_all_records())
+        return _ws_to_df(ws)
 
     result = {}
     for ws in spreadsheet.worksheets():
-        records = ws.get_all_records()
-        if records:
-            result[ws.title] = pd.DataFrame(records)
+        df = _ws_to_df(ws)
+        if not df.empty:
+            result[ws.title] = df
     return result
 
 
@@ -87,12 +98,13 @@ def convert_dtypes(df):
     return df
 
 
-def filter_by_date(df, target_date=None):
+def filter_by_date(df, target_date=None, yesterday=False):
     """특정 날짜의 리뷰만 필터링합니다.
 
     Args:
         df: date 컬럼이 포함된 DataFrame
-        target_date: 필터링할 날짜 (str 또는 datetime). 미지정 시 오늘 날짜.
+        target_date: 필터링할 날짜 (str 또는 datetime). 미지정 시 yesterday 플래그에 따라 결정.
+        yesterday: True면 어제 날짜 기준 (기본 동작), False면 오늘 날짜.
 
     Returns:
         필터링된 DataFrame
@@ -103,6 +115,8 @@ def filter_by_date(df, target_date=None):
 
     if target_date is None:
         target_date = pd.Timestamp.now().normalize()
+        if yesterday:
+            target_date -= pd.Timedelta(days=1)
     else:
         target_date = pd.Timestamp(target_date).normalize()
 

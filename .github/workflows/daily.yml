@@ -43,4 +43,4 @@ jobs:
           EOF
 
       - name: Run analysis
-        run: python main.py --source sheets --today-only
+        run: python main.py --source sheets --yesterday
