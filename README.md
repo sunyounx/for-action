@@ -21,6 +21,8 @@
 copy-keyword-automation/
 ├── main.py                  # 전체 파이프라인 실행 진입점 (CLI 지원)
 ├── run_daily.bat            # Windows 작업 스케줄러용 배치 스크립트
+├── .github/workflows/
+│   └── daily.yml            # GitHub Actions 스케줄러 (매일 KST 10:00)
 ├── requirements.txt         # Python 의존성
 ├── .env                     # 환경변수 (git 제외)
 ├── .env.example             # 환경변수 템플릿
@@ -58,7 +60,31 @@ python main.py --source sheets --date 2026-03-14
 python main.py --no-copy
 ```
 
-### 매일 자동 실행 (Windows 작업 스케줄러)
+### 자동 스케줄링
+
+**GitHub Actions (권장)** - PC 꺼져도 매일 KST 10:00 자동 실행
+
+GitHub repo Settings > Secrets에 아래 5개 등록 필요:
+
+| Secret | 값 |
+| :--- | :--- |
+| `GOOGLE_SHEETS_URL` | 스프레드시트 URL |
+| `GOOGLE_SHEETS_WORKSHEET` | 워크시트명 (비워도 됨) |
+| `GOOGLE_CREDENTIALS_JSON` | `service_account.json`을 base64 인코딩한 값 |
+| `GEMINI_API_KEY` | Gemini API 키 |
+| `TEAMS_WEBHOOK_URL` | Teams Webhook URL |
+
+```bash
+# credentials base64 인코딩 (Linux/Mac)
+base64 -w 0 credentials/service_account.json
+
+# Windows PowerShell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("credentials\service_account.json"))
+```
+
+Actions 탭에서 수동 실행(Run workflow)도 가능.
+
+**Windows 작업 스케줄러 (대안)** - 사내 PC가 항상 켜져 있을 때
 
 ```cmd
 schtasks /create /tn "KeywordAutomation" /tr "C:\Users\Echo\Desktop\Project\copy-keyword-automation\run_daily.bat" /sc daily /st 10:00
@@ -134,8 +160,9 @@ Phase 5: Teams 알림 (Webhook)
 | **시각화** | WordCloud, matplotlib |
 | **AI 카피** | Gemini 2.0 Flash (google-generativeai) |
 | **데이터** | Google Sheets (gspread) / CSV |
-| **알림** | Teams Incoming Webhook |
-| **형상 관리** | Bitbucket |
+| **알림** | Teams Power Automate Workflow Webhook |
+| **스케줄링** | GitHub Actions (매일 KST 10:00) |
+| **형상 관리** | Bitbucket (코드) + GitHub (Actions 스케줄러) |
 
 ---
 
@@ -168,7 +195,7 @@ TEAMS_WEBHOOK_URL=            # Teams Power Automate Workflow Webhook URL
 | Step 3. 카피 생성 엔진 | 완료 (API 할당량 복구 후 테스트 필요) |
 | Step 4. Teams 채널 연동 | 완료 (n-gram 어구 단위 + 에러 알림) |
 | Step 5. 날짜 필터링 + CLI | 완료 (`--today-only`, `--date`, `--no-copy`) |
-| Step 6. 자동 스케줄링 | 준비 완료 (회사에서 `schtasks` 등록) |
+| Step 6. 자동 스케줄링 | 완료 (GitHub Actions, 매일 KST 10:00) |
 | Step 7. Google Sheets 실연동 | 회사에서 서비스 계정 설정 후 전환 |
 | Step 8. Teams 채팅 연동 | 회사에서 Power Automate 플로우 수정 |
 | Step 9. AI 카피 인터랙션 | 팀 논의 후 결정 (방법 A/B) |
