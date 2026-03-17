@@ -12,7 +12,7 @@
 | :--- | :--- |
 | 목표 | 고객 리뷰 + 성과 데이터 분석 → 핵심 키워드 및 광고 카피 자동 생성 |
 | 핵심 가치 | 마케터의 리서치 공수 시간 단축 및 데이터 기반 소재 제작 |
-| 확장 | Instagram 경쟁사/인플루언서 일일 인사이트 파이프라인 (완료) |
+| 확장 | Instagram 경쟁사/인플루언서 일일 인사이트 파이프라인 |
 
 ---
 
@@ -51,160 +51,45 @@ copy-keyword-automation/
 
 ### 1. GitHub Actions 일일 실행 (매일 KST 11:00)
 
-```mermaid
-flowchart TB
-    subgraph trigger [트리거]
-        Cron[매일 11:00 KST]
-        Manual[workflow_dispatch 수동]
-    end
+*트리거:* 매일 11:00 KST (cron) / workflow_dispatch 수동
 
-    subgraph job1 [Job: analyze]
-        Checkout[checkout]
-        Setup[Python 3.12 + deps]
-        Cache[HF/embedding 캐시]
-        FFmpeg[ffmpeg 설치]
-        Creds[credentials/.env 생성]
-        
-        subgraph insta [1. Instagram 일일 인사이트]
-            InstaRun[run_instagram_daily.py --date yesterday]
-            InstaFetch[fetch_posts_by_date]
-            InstaInsight[extract_insights_for_posts]
-            InstaPick[pick_top_for_teams]
-            InstaTeams[send_instagram_daily_insights]
-        end
-        
-        subgraph review [2. 리뷰 분석]
-            MainRun[main.py --source sheets]
-            MainTeams[send_to_teams]
-        end
-    end
+|| 단계 || 작업 || 비고 ||
+| 0 | checkout → Python 3.12 + deps → HF/embedding 캐시 → ffmpeg → credentials/.env 생성 | 준비 |
+| 1 | run_instagram_daily.py --date yesterday | Instagram 일일 인사이트 (continue-on-error) |
+| 1-1 | fetch_posts_by_date → extract_insights_for_posts → pick_top_for_teams → send_instagram_daily_insights | |
+| 2 | main.py --source sheets | 리뷰 분석 |
+| 2-1 | load_data → preprocess → run_analysis → generate_copies → send_to_teams | |
 
-    Cron --> job1
-    Manual --> job1
-    Checkout --> Setup --> Cache --> FFmpeg --> Creds
-    Creds --> InstaRun
-    InstaRun -->|continue-on-error| MainRun
-    MainRun --> MainTeams
-```
-
-- **1단계:** Instagram 당일 게시물 수집 → 인사이트 추출 → 베스트 3건 Teams 전송 (실패 시에도 2단계 진행)
-- **2단계:** Google Sheets 리뷰 로드 → NLP 분석 → AI 카피 생성 → Teams 전송
+*흐름:* 1단계 Instagram (실패해도 2단계 진행) → 2단계 리뷰 분석 → Teams 전송
 
 ---
 
 ### 2. 리뷰 분석 파이프라인 (main.py)
 
-```mermaid
-flowchart TB
-    subgraph phase1 [Phase 1: 데이터 로딩]
-        Load[load_data]
-        Load -->|csv| CSV[sample.csv]
-        Load -->|sheets| Sheets[Google Sheets API]
-    end
+|| Phase || 내용 || 입·출력 ||
+| Phase 1: 데이터 로딩 | load_data | csv → sample.csv / sheets → Google Sheets API |
+| Phase 1.5: 날짜 필터링 | filter_by_date | 기본: 어제 → today_df, historical_df / --all → full_df |
+| Phase 2: 전처리 | preprocess | 특수문자·이모티콘 정리, 5자 미만 제거 |
+| Phase 3: NLP 분석 | 등장 빈도 → TF-IDF → 감정별 키워드 → 테마별 특별한 표현 → WordCloud | |
+| Phase 3.5a: 일간 특이 키워드 | daily_unusual_keywords | 역사 IDF 대비 → 오늘의 트렌드 키워드 |
+| Phase 3.5b: 의미적 신규 표현 | today_reviews → embedding_store.find_novel | ko-sroberta 벡터 비교 |
+| Phase 3.5c: AI 인상적 표현 | extract_special_expressions | Gemini |
+| Phase 4: AI 카피 | generate_copies | 4개 페르소나 |
+| Phase 5: Teams | send_to_teams | Adaptive Card 전송 |
 
-    subgraph phase15 [Phase 1.5: 날짜 필터링]
-        Filter[filter_by_date]
-        Filter -->|기본: 어제| TodayDF[today_df]
-        Filter -->|--all| FullDF[full_df]
-        TodayDF --> HistDF[historical_df]
-    end
-
-    subgraph phase2 [Phase 2: 전처리]
-        Preprocess[preprocess]
-    end
-
-    subgraph phase3 [Phase 3: NLP 분석]
-        Freq[등장 빈도]
-        TFIDF[TF-IDF]
-        Sent[감정별 키워드]
-        Smart[테마별 특별한 표현]
-        WC[WordCloud]
-    end
-
-    subgraph phase35a [Phase 3.5a: 일간 특이 키워드]
-        Unusual[daily_unusual_keywords]
-        Unusual -->|역사 IDF 대비| IDF[오늘의 트렌드 키워드]
-    end
-
-    subgraph phase35b [Phase 3.5b: 의미적 신규 표현]
-        ExtractPhrase[extract_review_phrases]
-        EmbedStore[embedding_store.find_novel]
-        ExtractPhrase -->|ko-sroberta| EmbedStore
-    end
-
-    subgraph phase35c [Phase 3.5c: AI 인상적 표현]
-        LLMExpr[extract_special_expressions]
-    end
-
-    subgraph phase4 [Phase 4: AI 카피]
-        CopyGen[generate_copies]
-    end
-
-    subgraph phase5 [Phase 5: Teams]
-        Teams[send_to_teams]
-    end
-
-    Load --> Filter
-    Filter --> Preprocess
-    Preprocess --> Freq
-    Freq --> TFIDF --> Sent --> Smart --> WC
-    HistDF --> Unusual
-    Preprocess --> ExtractPhrase
-    ExtractPhrase --> LLMExpr
-    LLMExpr --> CopyGen
-    CopyGen --> Teams
-```
-
-| Phase | 내용 |
-|-------|------|
-| 1 | CSV 또는 Google Sheets 로딩 |
-| 1.5 | 날짜 필터 (기본: 어제, `--all` 시 전체) |
-| 2 | 특수문자/이모티콘 정리, 5자 미만 제거 |
-| 3 | 빈도, TF-IDF, 감정별, 테마별 표현, WordCloud |
-| 3.5a | 역사 대비 일간 특이 키워드 (IDF) |
-| 3.5b | 어구 단위 분할 → ko-sroberta 벡터 비교 → 신규 표현 탐지 |
-| 3.5c | Gemini로 인상적 표현 추출 |
-| 4 | 4개 페르소나별 AI 카피 생성 |
-| 5 | Teams Adaptive Card 전송 |
+*흐름:* 1 → 1.5 → 2 → 3 → 3.5a(historical_df 사용) / 3.5b(리뷰 전체) / 3.5c → 4 → 5
 
 ---
 
 ### 3. Instagram 일일 인사이트 (run_instagram_daily.py)
 
-```mermaid
-flowchart LR
-    subgraph fetch [수집]
-        API[Instagram Graph API]
-        BD[Business Discovery]
-        API --> BD
-        BD --> Posts[당일 게시물]
-    end
+|| 단계 || 작업 || 비고 ||
+| 수집 | Instagram Graph API → Business Discovery → 당일 게시물 | INSTAGRAM_TARGETS 계정당, like_count+comments_count 정렬 |
+| 인사이트 | 이미지 → Gemini Vision / 영상 → ffmpeg 오디오 → Gemini Audio | insights dict |
+| 선정 | pick_top_for_teams | 뷰티/건강기능식품 마케팅 가치 기준 베스트 3 (engagement 무관) |
+| 전송 | send_instagram_daily_insights | Teams Adaptive Card (이미지 미리보기 + permalink) |
 
-    subgraph insight [인사이트]
-        Img[이미지: Gemini Vision]
-        Vid[영상: ffmpeg 오디오 → Gemini Audio]
-        Posts --> Img
-        Posts --> Vid
-        Img --> Insights[insights dict]
-        Vid --> Insights
-    end
-
-    subgraph select [선정]
-        Pick[pick_top_for_teams]
-        Insights --> Pick
-        Pick --> Best3[베스트 3건]
-    end
-
-    subgraph send [전송]
-        Teams[send_instagram_daily_insights]
-        Best3 --> Teams
-    end
-```
-
-- **수집:** `INSTAGRAM_TARGETS` 계정당 당일 게시물, `like_count + comments_count` 정렬
-- **인사이트:** 이미지 → Gemini Vision, 영상 → ffmpeg 오디오 추출 후 Gemini Audio
-- **선정:** 마케팅 가치 기준 베스트 3 (engagement 무관)
-- **전송:** Teams Adaptive Card (이미지 미리보기 + permalink)
+*흐름:* 수집 → 인사이트 추출 → 베스트 3 선정 → Teams 전송
 
 ---
 
@@ -345,5 +230,5 @@ INSTAGRAM_TARGETS=account1,account2
 | Teams 연동 | 완료 (Adaptive Card) |
 | 날짜 필터 + CLI | 완료 (기본: 어제, --all/--today-only/--date) |
 | 자동 스케줄링 | 완료 (GitHub Actions KST 11:00) |
-| AI 인상적 표현 + 신규 표현 | 완료 (ko-sroberta 벡터, 유사도 0.55) |
+| AI 인상적 표현 + 신규 표현 | 완료 (ko-sroberta 벡터, 유사도 0.7 기준) |
 | Instagram 일일 인사이트 | 완료 (Vision/Audio, 베스트 3) |
