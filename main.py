@@ -23,8 +23,12 @@ def parse_args():
         help="데이터 소스 (기본: csv)",
     )
     parser.add_argument(
+        "--all", action="store_true",
+        help="전체 리뷰 분석 (날짜 필터 없음, 기본은 어제)",
+    )
+    parser.add_argument(
         "--yesterday", action="store_true",
-        help="어제 날짜 리뷰만 분석 (매일 자동 실행용)",
+        help="어제 날짜 리뷰만 분석 (기본값)",
     )
     parser.add_argument(
         "--today-only", action="store_true",
@@ -85,12 +89,18 @@ def main():
         summarize(full_df)
         print(f"  ⏱ {time.perf_counter() - t0:.1f}초")
 
-        # Phase 1.5: 날짜 필터링
+        # Phase 1.5: 날짜 필터링 (기본: 어제)
         today_df = None
         historical_df = None
-        if args.yesterday or args.today_only or args.date:
+        if args.all:
+            use_date_filter = False
+        else:
+            use_date_filter = True
             target = args.date if args.date else None
-            today_df = filter_by_date(full_df, target, yesterday=args.yesterday)
+            filter_yesterday = args.yesterday or (not args.today_only and not args.date)
+            today_df = filter_by_date(full_df, target, yesterday=filter_yesterday)
+
+        if use_date_filter:
             if len(today_df) == 0:
                 print("\n분석할 리뷰가 없습니다. 종료합니다.")
                 return

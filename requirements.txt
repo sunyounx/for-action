@@ -19,3 +19,6 @@ sentence-transformers
 
 # Notification
 requests
+
+# Instagram (오디오 추출)
+pydub

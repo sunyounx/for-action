@@ -11,6 +11,9 @@ GOOGLE_CREDENTIALS_PATH = os.getenv("GOOGLE_CREDENTIALS_PATH", "credentials/serv
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 TEAMS_WEBHOOK_URL = os.getenv("TEAMS_WEBHOOK_URL", "")
 
+# FFmpeg (pydub용, PATH에 없을 때)
+FFMPEG_PATH = os.getenv("FFMPEG_PATH", "").strip()
+
 # Instagram (Business Discovery)
 INSTAGRAM_ACCESS_TOKEN = os.getenv("INSTAGRAM_ACCESS_TOKEN", "").strip()
 INSTAGRAM_USER_ID = os.getenv("INSTAGRAM_USER_ID", "").strip()

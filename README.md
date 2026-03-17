@@ -12,7 +12,7 @@
 | :--- | :--- |
 | 목표 | 고객 리뷰 + 성과 데이터 분석 → 핵심 키워드 및 광고 카피 자동 생성 |
 | 핵심 가치 | 마케터의 리서치 공수 시간 단축 및 데이터 기반 소재 제작 |
-| 확장 예정 | Instagram 경쟁사/인플루언서 게시물 수집 및 분석 통합 ([계획서](docs/INSTAGRAM_PLAN.md)) |
+| 확장 예정 | Instagram 경쟁사/인플루언서 일일 인사이트 파이프라인 (완료) |
 
 ---
 
@@ -22,6 +22,7 @@
 copy-keyword-automation/
 ├── main.py                  # 전체 파이프라인 실행 진입점 (CLI 지원)
 ├── run_daily.bat            # Windows 작업 스케줄러용 배치 스크립트
+├── run_instagram_daily.py  # Instagram 일일 인사이트 (GitHub Actions)
 ├── .github/workflows/
 │   └── daily.yml            # GitHub Actions 스케줄러 (매일 KST 10:00)
 ├── requirements.txt         # Python 의존성
@@ -37,7 +38,8 @@ copy-keyword-automation/
 │   ├── analyzer.py          # NLP 분석 (빈도, TF-IDF, 테마별 표현, 신규 표현, WordCloud)
 │   ├── copy_generator.py    # AI 표현 추출 + 카피 생성 (Gemini 2.5 Flash)
 │   ├── notifier.py          # Teams Adaptive Card 알림 (분석 결과 + 에러)
-│   └── instagram_client.py  # (예정) Instagram Graph API Business Discovery
+│   ├── instagram_client.py  # Instagram Graph API Business Discovery
+│   └── instagram_insights.py # 영상/이미지 인사이트 추출 (Gemini Vision + Audio)
 ├── data/                    # 캐시 (reviews_cache, insta_cache, insta_media)
 ├── credentials/             # Google 서비스 계정 키 (git 제외)
 └── output/                  # 분석 결과물 (WordCloud 등, git 제외)
@@ -55,8 +57,8 @@ source .venv/bin/activate     # Mac/Linux
 # 2. 기본 실행 (CSV, 전체 리뷰)
 python main.py
 
-# 3. 어제 리뷰만 분석 (매일 자동 실행용)
-python main.py --source sheets --yesterday
+# 3. 어제 리뷰만 분석 (기본값, 매일 자동 실행용)
+python main.py --source sheets
 
 # 4. 오늘 리뷰만 분석
 python main.py --source sheets --today-only
@@ -72,7 +74,7 @@ python main.py --no-copy
 
 **GitHub Actions (권장)** - PC 꺼져도 매일 KST 10:00 자동 실행
 
-GitHub repo Settings > Secrets에 아래 5개 등록 필요:
+GitHub repo Settings > Secrets에 아래 8개 등록 필요:
 
 | Secret | 값 |
 | :--- | :--- |
@@ -81,6 +83,9 @@ GitHub repo Settings > Secrets에 아래 5개 등록 필요:
 | `GOOGLE_CREDENTIALS_JSON` | `service_account.json`을 base64 인코딩한 값 |
 | `GEMINI_API_KEY` | Gemini API 키 |
 | `TEAMS_WEBHOOK_URL` | Teams Webhook URL |
+| `INSTAGRAM_ACCESS_TOKEN` | Instagram Long-lived User Access Token |
+| `INSTAGRAM_USER_ID` | Instagram Business Account ID |
+| `INSTAGRAM_TARGETS` | 대상 계정 username (쉼표 구분, 예: account1,account2) |
 
 ```bash
 # credentials base64 인코딩 (Linux/Mac)
@@ -98,15 +103,11 @@ Actions 탭에서 수동 실행(Run workflow)도 가능.
 schtasks /create /tn "KeywordAutomation" /tr "C:\Users\Echo\Desktop\Project\copy-keyword-automation\run_daily.bat" /sc daily /st 10:00
 ```
 
-**인스타그램 감시 (15분마다 신규 게시물 Teams 알림)**
+**Instagram 일일 인사이트 (GitHub Actions에 통합)**
 
-```cmd
-schtasks /create /tn "InstagramWatch" /tr "C:\Users\Echo\Desktop\Project\copy-keyword-automation\run_instagram_watch.bat" /sc minute /mo 15
-```
-
-- PC와 인터넷이 연결되어 있어야 함
-- 최초 1회 실행 시 캐시 초기화만 수행 (알림 없음)
-- 이후 신규 게시물 감지 시 Teams로 전송
+- 매일 KST 10:00에 `run_instagram_daily.py` 자동 실행 (daily.yml)
+- 당일 게시물 수집 → 전부 인사이트 추출 → Gemini가 마케팅 가치 높은 순 베스트 3 선정 → Teams 전송
+- `INSTAGRAM_ACCESS_TOKEN`, `INSTAGRAM_USER_ID`, `INSTAGRAM_TARGETS` 시크릿 추가 필요
 
 ---
 
@@ -169,18 +170,25 @@ Phase 5: Teams 알림 (Adaptive Card)
 
 ---
 
-## Instagram 연동 (예정)
+## Instagram 일일 인사이트
 
-경쟁사·인플루언서 비즈니스 계정의 게시물을 수집하여 리뷰 분석과 통합합니다.
+경쟁사·인플루언서 비즈니스 계정의 당일 게시물을 수집하여 인사이트를 추출하고 Teams로 전송합니다.
 
 | 항목 | 내용 |
 | :--- | :--- |
 | **API** | Instagram Graph API Business Discovery |
-| **수집 데이터** | caption, media_url, like_count, comments_count, media_type, permalink, timestamp 등 |
-| **저장** | Parquet (`data/insta_cache.parquet`) + 이미지 로컬 저장 (`data/insta_media/`) |
-| **통합** | caption → 기존 NLP 파이프라인 → Teams 알림에 경쟁사 트렌드 키워드 섹션 추가 |
+| **수집** | 계정당 최근 4건, 날짜 필터(KST), `like_count + comments_count` 정렬 |
+| **저장** | Parquet/CSV (`data/insta_cache`) + 영상·이미지 (`data/insta_media/`) |
+| **인사이트** | 이미지: Gemini Vision / 영상: ffmpeg 오디오 추출 → Gemini Audio |
+| **Teams** | 마케팅 가치 높은 순 베스트 3 (engagement 무관), 이미지 미리보기 + 링크 |
 
-상세 계획: [docs/INSTAGRAM_PLAN.md](docs/INSTAGRAM_PLAN.md)
+```bash
+# 수동 실행 (어제 기준)
+python run_instagram_daily.py --date yesterday
+
+# 오늘 기준
+python run_instagram_daily.py --date today
+```
 
 ---
 
@@ -209,10 +217,11 @@ GOOGLE_CREDENTIALS_PATH=      # 서비스 계정 키 경로
 GEMINI_API_KEY=               # Gemini API Key
 TEAMS_WEBHOOK_URL=            # Teams Power Automate Workflow Webhook URL
 
-# Instagram 연동 (예정)
+# Instagram 일일 인사이트
 INSTAGRAM_ACCESS_TOKEN=       # Long-lived User Access Token
 INSTAGRAM_USER_ID=            # Instagram Business Account ID
 INSTAGRAM_TARGETS=            # 대상 계정 username (쉼표 구분, 예: competitor1,influencer1)
+
 ```
 
 ### Google Sheets 연동 (회사에서 설정)
@@ -233,7 +242,7 @@ INSTAGRAM_TARGETS=            # 대상 계정 username (쉼표 구분, 예: comp
 | Step 2. 키워드 엔진 | 완료 |
 | Step 3. 카피 생성 엔진 | 완료 (Gemini 2.5 Flash, 통합 2회 호출) |
 | Step 4. Teams 채널 연동 | 완료 (Adaptive Card UI, 에러 알림) |
-| Step 5. 날짜 필터링 + CLI | 완료 (`--yesterday`, `--today-only`, `--date`, `--no-copy`) |
+| Step 5. 날짜 필터링 + CLI | 완료 (기본: 어제, `--all`/`--today-only`/`--date`, `--no-copy`) |
 | Step 6. 자동 스케줄링 | 완료 (GitHub Actions, 매일 KST 10:00) |
 | Step 7. Google Sheets 실연동 | 완료 (서비스 계정 + gspread) |
 | Step 8. Teams 채팅 연동 | 회사에서 Power Automate 플로우 수정 |
@@ -241,4 +250,4 @@ INSTAGRAM_TARGETS=            # 대상 계정 username (쉼표 구분, 예: comp
 | Step 10. 검증 및 수정 | 예정 |
 | Step 11. AI 표현 추출 + 신규 표현 | 완료 (LLM 직접 추출 + 역사 코퍼스 대조) |
 | Step 12. Gemini API 최적화 | 완료 (5회→2회 호출, 쿼터 초과 즉시 건너뜀) |
-| Step 13. Instagram 연동 | 예정 ([계획서](docs/INSTAGRAM_PLAN.md)) |
+| Step 13. Instagram 일일 인사이트 | 완료 (fetch_posts_by_date, Gemini Vision/Audio, Teams 최대 3건) |

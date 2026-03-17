@@ -7,7 +7,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 import os
 import re
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -22,7 +22,7 @@ INSTA_MEDIA_DIR = DATA_DIR / "insta_media"
 
 GRAPH_API_BASE = "https://graph.facebook.com/v21.0"
 
-# Business Discovery 지원 필드 (문서 기준)
+# Business Discovery 지원 필드 (문서 기준 - media_product_type 등은 일부 환경에서 미지원)
 MEDIA_FIELDS = "id,caption,media_url,permalink,like_count,comments_count,media_type,timestamp"
 
 
@@ -129,6 +129,7 @@ def _flatten_media(media: dict, account: str) -> list[dict]:
         "media_id": media_id,
         "caption": caption,
         "permalink": permalink,
+        "media_url": media_url or "",
         "like_count": like_count,
         "comments_count": comments_count,
         "media_type": media_type,
@@ -157,6 +158,7 @@ def _flatten_media(media: dict, account: str) -> list[dict]:
             "media_id": child_id,
             "caption": caption,  # 카루셀은 부모 caption 공유
             "permalink": permalink,
+            "media_url": child_url or "",
             "like_count": like_count,
             "comments_count": comments_count,
             "media_type": child.get("media_type", ""),
@@ -200,13 +202,35 @@ def fetch_all_targets(targets: list[str] = None, limit_per_account: int = 25) ->
     return df
 
 
-def save_instagram_cache(df: pd.DataFrame):
-    """수집 데이터를 Parquet + CSV(테이블용) 저장."""
+def save_instagram_cache(df: pd.DataFrame, merge_with_existing: bool = False):
+    """수집 데이터를 Parquet + CSV(테이블용) 저장.
+
+    Args:
+        df: 저장할 데이터
+        merge_with_existing: True면 기존 캐시와 병합 (media_id 기준 dedupe, 최신 우선)
+    """
     DATA_DIR.mkdir(exist_ok=True)
+    new_main = 0
+    if merge_with_existing:
+        prev = load_instagram_cache()
+        if not df.empty:
+            new_main = len(df[df["is_carousel_child"] == False]) if "is_carousel_child" in df.columns else len(df)
+        if not prev.empty and not df.empty:
+            merged = pd.concat([prev, df], ignore_index=True)
+            merged = merged.drop_duplicates(subset=["media_id"], keep="last")
+            df = merged
+        elif not prev.empty:
+            df = prev
     df.to_parquet(INSTA_CACHE_PATH, index=False)
-    df.to_csv(INSTA_CSV_PATH, index=False, encoding="utf-8-sig")
-    print(f"  저장: {INSTA_CACHE_PATH} ({len(df)}건)")
-    print(f"  저장: {INSTA_CSV_PATH} (테이블용)")
+    if merge_with_existing and new_main > 0:
+        print(f"  저장: {INSTA_CACHE_PATH} (당일 메인 {new_main}건 수집·병합, 총 {len(df)}건)")
+    else:
+        print(f"  저장: {INSTA_CACHE_PATH} ({len(df)}건)")
+    try:
+        df.to_csv(INSTA_CSV_PATH, index=False, encoding="utf-8-sig")
+        print(f"  저장: {INSTA_CSV_PATH} (테이블용)")
+    except PermissionError:
+        print(f"  [경고] {INSTA_CSV_PATH} 저장 실패 (파일이 다른 프로그램에서 열려 있을 수 있음)")
 
 
 def load_instagram_cache() -> pd.DataFrame:
@@ -224,6 +248,56 @@ def fetch_and_save(force_refresh: bool = True):
             save_instagram_cache(df)
         return df
     return load_instagram_cache()
+
+
+def fetch_posts_by_date(target_date: date, limit_per_account: int = 4) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """target_date에 올라온 게시물만 반환 (수집 시점이 아닌 게시일 기준).
+
+    - timestamp(API): 게시물이 인스타에 올라온 시각
+    - collected_at: 우리가 수집한 시각 (필터에 사용 안 함)
+    - daily_df: timestamp 기준 target_date에 올라온 게시물만
+
+    Returns:
+        (merged_df, daily_df) - daily_df는 like_count+comments_count 내림차순
+    """
+    new_df = fetch_all_targets(limit_per_account=limit_per_account)
+    if new_df.empty:
+        return load_instagram_cache(), pd.DataFrame()
+
+    save_instagram_cache(new_df, merge_with_existing=True)
+    merged = load_instagram_cache()
+
+    # timestamp(게시일) → KST date 파싱 (수집일 collected_at 아님)
+    kst = timezone(timedelta(hours=9))
+
+    def to_kst_date(ts) -> date | None:
+        if pd.isna(ts) or not ts:
+            return None
+        try:
+            s = str(ts).replace("Z", "+00:00")
+            dt = datetime.fromisoformat(s)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.astimezone(kst).date()
+        except Exception:
+            return None
+
+    merged["_kst_date"] = merged["timestamp"].apply(to_kst_date)
+    daily = merged[merged["_kst_date"] == target_date].copy()
+    daily = daily.drop(columns=["_kst_date"], errors="ignore")
+    merged = merged.drop(columns=["_kst_date"], errors="ignore")
+
+    # 현재 TARGETS에 있는 계정만 (env에서 제거한 계정은 캐시에 있어도 제외)
+    if INSTAGRAM_TARGETS and "account" in daily.columns:
+        daily = daily[daily["account"].isin(INSTAGRAM_TARGETS)]
+
+    # 메인 게시물만, engagement 순 정렬
+    if "is_carousel_child" in daily.columns:
+        daily = daily[daily["is_carousel_child"] == False]
+    daily["_engagement"] = daily["like_count"].fillna(0).astype(int) + daily["comments_count"].fillna(0).astype(int)
+    daily = daily.sort_values("_engagement", ascending=False).drop(columns=["_engagement"], errors="ignore")
+
+    return merged, daily.reset_index(drop=True)
 
 
 def fetch_and_detect_new() -> tuple[pd.DataFrame, pd.DataFrame]:

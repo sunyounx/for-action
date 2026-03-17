@@ -236,6 +236,75 @@ def send_instagram_new_posts(new_posts_df, webhook_url=None, title_override=None
         return False
 
 
+def send_instagram_daily_insights(posts_df, insights: dict, webhook_url=None, title_override=None):
+    """인스타그램 일일 인사이트(마케팅 가치 높은 순 베스트 N)를 Teams로 전송."""
+    url = webhook_url or TEAMS_WEBHOOK_URL
+    if not url or posts_df.empty:
+        return False
+
+    now = datetime.now().strftime("%Y-%m-%d %H:%M")
+    title = title_override or "📱 인스타그램 일일 인사이트"
+    items = []
+    for _, row in posts_df.iterrows():
+        account = row.get("account", "")
+        cap_raw = str(row.get("caption", ""))
+        caption = cap_raw[:50] + "..." if len(cap_raw) > 50 else cap_raw
+        permalink = row.get("permalink", "")
+        media_url = row.get("media_url", "") or ""
+        like_count = row.get("like_count", 0)
+        comments_count = row.get("comments_count", 0)
+        media_type = row.get("media_type", "")
+        media_id = str(row.get("media_id", ""))
+        insight = insights.get(media_id, "(인사이트 없음)")
+
+        block_items = [
+            {"type": "TextBlock", "text": f"**@{account}**", "weight": "Bolder", "size": "Medium"},
+            {"type": "TextBlock", "text": caption, "wrap": True, "spacing": "Small", "isSubtle": True},
+            {"type": "TextBlock", "text": f"♥{like_count} 💬{comments_count} · {media_type}", "wrap": True, "spacing": "None", "size": "Small", "isSubtle": True},
+        ]
+        if media_type != "VIDEO" and media_url:
+            block_items.insert(2, {"type": "Image", "url": media_url, "size": "Medium", "spacing": "Small"})
+        block_items.extend([
+            {"type": "TextBlock", "text": insight, "wrap": True, "spacing": "Small"},
+            {"type": "TextBlock", "text": f"[보기]({permalink})", "wrap": True, "size": "Small"},
+        ])
+
+        block = {
+            "type": "Container",
+            "separator": True,
+            "spacing": "Medium",
+            "items": block_items,
+        }
+        items.append(block)
+
+    body = [
+        {
+            "type": "Container",
+            "style": "emphasis",
+            "bleed": True,
+            "items": [
+                {"type": "TextBlock", "text": title, "size": "Large", "weight": "Bolder", "horizontalAlignment": "Center"},
+                {"type": "TextBlock", "text": now, "horizontalAlignment": "Center", "isSubtle": True, "spacing": "None"},
+            ],
+        },
+        *items,
+    ]
+
+    card = {
+        "type": "message",
+        "attachments": [{
+            "contentType": "application/vnd.microsoft.card.adaptive",
+            "content": {"$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "type": "AdaptiveCard", "version": "1.4", "body": body},
+        }],
+    }
+
+    try:
+        r = requests.post(url, data=json.dumps(card), headers={"Content-Type": "application/json"}, timeout=30)
+        return r.status_code in (200, 202)
+    except Exception:
+        return False
+
+
 def send_error_to_teams(error_message):
     """파이프라인 오류 발생 시 Teams에 알림을 보냅니다."""
     if not TEAMS_WEBHOOK_URL:
