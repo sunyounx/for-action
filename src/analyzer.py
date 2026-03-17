@@ -155,14 +155,15 @@ def sentiment_keywords(df, top_n=15):
     return results
 
 
-def extract_phrases(text, min_words=2, max_words=6):
+def extract_phrases(text, min_words=2, max_words=24):
     """리뷰 원문에서 카피에 활용 가능한 절(clause) 단위 표현을 추출합니다.
 
-    원문을 구두점/접속 기준으로 절 단위 분리 후,
-    의미 있는 내용어(명사/형용사/동사)를 포함한 구만 반환합니다.
+    연속 공백(2개 이상)만 분리 → 여러 문장이 한 덩어리로 묶여 더 긴 표현 추출.
+    max_words=24: 다문장 블록까지 포함.
     """
     import re as _re
-    clauses = _re.split(r"[.!?~,ㅋㅎㅠㅜ]+\s*|\s{2,}", text)
+    # 연속 공백만 분리 (문장 끝·쉼표·이모티콘 제외) → 최대한 긴 절
+    clauses = _re.split(r"\s{2,}", text)
 
     CONTENT_TAGS = {"NNG", "NNP", "VA", "VV"}
     phrases = []
