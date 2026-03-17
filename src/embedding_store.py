@@ -20,7 +20,7 @@ DATA_DIR.mkdir(exist_ok=True)
 VECTORS_PATH = DATA_DIR / "phrase_vectors.pkl"
 SHOWN_PATH = DATA_DIR / "shown_expressions.json"
 
-SIMILARITY_THRESHOLD = 0.65
+SIMILARITY_THRESHOLD = 0.7
 
 _model = None
 
@@ -52,6 +52,12 @@ def _load_shown():
         return []
     with open(SHOWN_PATH, "r", encoding="utf-8") as f:
         return json.load(f)
+
+
+def reset_shown():
+    """shown_expressions.json을 초기화합니다 (빈 배열로 덮어씀)."""
+    with open(SHOWN_PATH, "w", encoding="utf-8") as f:
+        json.dump([], f, ensure_ascii=False, indent=2)
 
 
 def has_vectors():

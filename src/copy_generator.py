@@ -37,11 +37,53 @@ def _call_gemini(prompt, label="Gemini"):
     return None
 
 
-def extract_special_expressions(df=None, phrases=None, top_n=10):
-    """[API 호출 1/2] 어구 목록 중에서 광고에 쓸 만한 인상적인 표현을 선택합니다.
+def extract_special_expressions(df=None, phrases=None, reviews=None, top_n=10):
+    """[API 호출 1/2] 어구 또는 리뷰 전체에서 광고에 쓸 만한 인상적인 표현을 선택합니다.
 
-    phrases가 주어지면 해당 어구들 중에서 선택. 없으면 df에서 extract_review_phrases로 추출.
+    - reviews: 리뷰 전체 텍스트 리스트 (신규, 테스트용)
+    - phrases: 어구 목록 (기존)
+    - df: phrases 없을 때 extract_review_phrases로 추출
     """
+    # [신규] 리뷰 전체 기반
+    if reviews is not None:
+        if not reviews:
+            return []
+        review_block = "\n".join(f"- {r[:500]}" for r in reviews[:80])  # 리뷰당 500자 제한, 최대 80건
+        n_items = len(reviews[:80])
+        prompt = f"""아래는 뷰티/건강기능식품 고객 리뷰 {n_items}개입니다.
+각 리뷰에서 광고 카피 소재로 활용할 수 있는, 인상적이고 독특한 표현(문장 또는 구)을 추출해 최대 {top_n}개 골라주세요.
+
+선정 기준:
+- "좋아요", "맛있어요", "배송 빨라요", "효과 좋아요" 같은 뻔한 표현은 반드시 제외
+- 구체적 경험 묘사 (Before→After 변화, 신체 부위 구체 언급)
+- 생생한 비유, 감탄, 감정 표현
+- 개인적 스토리가 담긴 문장
+
+출력 형식 (반드시 이 형식을 지켜주세요):
+1. 표현 | 선정이유
+2. 표현 | 선정이유
+...
+
+---
+리뷰 목록:
+{review_block}"""
+        text = _call_gemini(prompt, "표현 추출")
+        if not text:
+            return []
+        results = []
+        for line in text.split("\n"):
+            line = line.strip()
+            if not line or not line[0].isdigit():
+                continue
+            line = line.lstrip("0123456789.)")
+            parts = line.split("|", 1)
+            expr = parts[0].strip().strip('"').strip("'")
+            reason = parts[1].strip() if len(parts) > 1 else ""
+            if expr:
+                results.append({"expression": expr, "reason": reason})
+        return results[:top_n]
+
+    # [기존] 어구 단위 기반
     if phrases is None and df is not None:
         from src.analyzer import extract_review_phrases
         phrases = extract_review_phrases(df)
@@ -50,7 +92,6 @@ def extract_special_expressions(df=None, phrases=None, top_n=10):
         return []
 
     phrase_block = "\n".join(f"- {p}" for p in phrases[:150])
-
     n_phrases = len(phrases[:150])
     prompt = f"""아래는 뷰티/건강기능식품 고객 리뷰에서 추출한 어구 {n_phrases}개입니다.
 이 중에서 광고 카피 소재로 활용할 수 있는, 인상적이고 독특한 표현을 최대 {top_n}개 골라주세요.

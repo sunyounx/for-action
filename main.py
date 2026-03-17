@@ -154,34 +154,35 @@ def main():
             results["unusual_keywords"] = unusual_kw
             print(f"  ⏱ {time.perf_counter() - t0:.1f}초")
 
-        # 오늘 어구 추출 (3.5b, 3.5c 공용)
-        today_phrases = extract_review_phrases(df)
+        # --- [신규] 리뷰 전체 기반 (인상적 표현 + BERT 신규 탐지 테스트) ---
+        today_reviews = df["content"].dropna().unique().tolist()
 
-        # 인상 표현용 어구 풀 확대 (smart_phrases 병합)
-        phrases_for_llm = list(today_phrases)
-        if "smart_phrases" in results and isinstance(results["smart_phrases"], pd.DataFrame):
-            extra = results["smart_phrases"]["phrase"].dropna().tolist()
-            phrases_for_llm = list(set(phrases_for_llm) | set(extra))
-        if "smart_sentiment_phrases" in results and results["smart_sentiment_phrases"]:
-            for sent_data in results["smart_sentiment_phrases"].values():
-                if isinstance(sent_data, dict):
-                    for theme_items in sent_data.values():
-                        for item in theme_items:
-                            p = item.get("phrase") if isinstance(item, dict) else item
-                            if p:
-                                phrases_for_llm.append(p)
-            phrases_for_llm = list(set(phrases_for_llm))
+        # --- [기존] 어구 단위 기반 (주석 처리, 복원 시 아래 주석 해제) ---
+        # today_phrases = extract_review_phrases(df)
+        # phrases_for_llm = list(today_phrases)
+        # if "smart_phrases" in results and isinstance(results["smart_phrases"], pd.DataFrame):
+        #     extra = results["smart_phrases"]["phrase"].dropna().tolist()
+        #     phrases_for_llm = list(set(phrases_for_llm) | set(extra))
+        # if "smart_sentiment_phrases" in results and results["smart_sentiment_phrases"]:
+        #     for sent_data in results["smart_sentiment_phrases"].values():
+        #         if isinstance(sent_data, dict):
+        #             for theme_items in sent_data.values():
+        #                 for item in theme_items:
+        #                     p = item.get("phrase") if isinstance(item, dict) else item
+        #                     if p:
+        #                         phrases_for_llm.append(p)
+        #     phrases_for_llm = list(set(phrases_for_llm))
 
-        # Phase 3.5b: 벡터 기반 신규 표현 탐지
+        # Phase 3.5b: 벡터 기반 신규 표현 탐지 (리뷰 전체)
         novel_expressions = []
         if embedding_store.has_vectors():
             print()
             print("=" * 50)
-            print("  Phase 3.5b: 의미적 신규 표현 탐지")
+            print("  Phase 3.5b: 의미적 신규 표현 탐지 (리뷰 전체)")
             print("=" * 50)
-            print(f"  오늘 어구 {len(today_phrases)}개 벡터 비교 중...")
+            print(f"  오늘 리뷰 {len(today_reviews)}건 벡터 비교 중...")
             t0 = time.perf_counter()
-            novel_expressions = embedding_store.find_novel(today_phrases)
+            novel_expressions = embedding_store.find_novel(today_reviews)
             print(f"  ⏱ {time.perf_counter() - t0:.1f}초")
 
             if novel_expressions:
@@ -198,10 +199,12 @@ def main():
         if not args.no_copy:
             print()
             print("=" * 50)
-            print("  Phase 3.5c: AI가 뽑은 인상적인 표현")
+            print("  Phase 3.5c: AI가 뽑은 인상적인 표현 (리뷰 전체)")
             print("=" * 50)
             t0 = time.perf_counter()
-            llm_expressions = extract_special_expressions(phrases=phrases_for_llm)
+            # [신규] 리뷰 전체에서 인상적 표현 추출
+            llm_expressions = extract_special_expressions(reviews=today_reviews)
+            # [기존] 어구 단위: llm_expressions = extract_special_expressions(phrases=phrases_for_llm)
             print(f"  ⏱ {time.perf_counter() - t0:.1f}초")
             results["llm_expressions"] = llm_expressions
             for item in llm_expressions:
