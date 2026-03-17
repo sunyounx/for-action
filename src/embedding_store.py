@@ -20,7 +20,7 @@ DATA_DIR.mkdir(exist_ok=True)
 VECTORS_PATH = DATA_DIR / "phrase_vectors.pkl"
 SHOWN_PATH = DATA_DIR / "shown_expressions.json"
 
-SIMILARITY_THRESHOLD = 0.4
+SIMILARITY_THRESHOLD = 0.65
 
 _model = None
 

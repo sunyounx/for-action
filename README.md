@@ -98,6 +98,16 @@ Actions 탭에서 수동 실행(Run workflow)도 가능.
 schtasks /create /tn "KeywordAutomation" /tr "C:\Users\Echo\Desktop\Project\copy-keyword-automation\run_daily.bat" /sc daily /st 10:00
 ```
 
+**인스타그램 감시 (15분마다 신규 게시물 Teams 알림)**
+
+```cmd
+schtasks /create /tn "InstagramWatch" /tr "C:\Users\Echo\Desktop\Project\copy-keyword-automation\run_instagram_watch.bat" /sc minute /mo 15
+```
+
+- PC와 인터넷이 연결되어 있어야 함
+- 최초 1회 실행 시 캐시 초기화만 수행 (알림 없음)
+- 이후 신규 게시물 감지 시 Teams로 전송
+
 ---
 
 ## 파이프라인

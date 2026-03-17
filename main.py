@@ -99,6 +99,15 @@ def main():
             df = today_df
         else:
             df = full_df
+            # IDF 트렌드 키워드용: 날짜 필터 없어도 today/historical 분할 (최근 20% vs 80%)
+            if len(full_df) >= 10:
+                sort_col = "created_at" if "created_at" in full_df.columns else "date"
+                full_sorted = full_df.sort_values(sort_col).reset_index(drop=True)
+                # 50건 미만이면 50/50 분할로 today 키워드 다양성 확보 (80/20시 7건만 되면 3개만 나옴)
+                ratio = 0.5 if len(full_sorted) < 50 else 0.8
+                split = max(int(len(full_sorted) * ratio), 5)
+                historical_df = full_sorted.iloc[:split]
+                today_df = full_sorted.iloc[split:]
 
         # 임베딩 초기화 (--init-embeddings 또는 최초 실행)
         if args.init_embeddings or (
@@ -130,7 +139,8 @@ def main():
             print("  Phase 3.5a: 일간 특이 키워드")
             print("=" * 50)
             t0 = time.perf_counter()
-            unusual_kw = daily_unusual_keywords(df, historical_df)
+            idf_today = today_df if today_df is not None else df
+            unusual_kw = daily_unusual_keywords(idf_today, historical_df)
             results["unusual_keywords"] = unusual_kw
             print(f"  ⏱ {time.perf_counter() - t0:.1f}초")
 

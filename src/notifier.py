@@ -59,10 +59,10 @@ def _build_message(analysis_results, copies=None):
     right_col = []
 
     if "tfidf" in analysis_results:
-        top5 = analysis_results["tfidf"].head(5)
+        top10 = analysis_results["tfidf"].head(10)
         facts = [
             {"title": row["keyword"], "value": f"{row['tfidf_score']*100:.1f}%"}
-            for _, row in top5.iterrows()
+            for _, row in top10.iterrows()
         ]
         left_col = _section("🔑  핵심 키워드 (TF-IDF)", [
             {"type": "FactSet", "facts": facts},
@@ -71,10 +71,10 @@ def _build_message(analysis_results, copies=None):
     if "unusual_keywords" in analysis_results and isinstance(
         analysis_results["unusual_keywords"], pd.DataFrame
     ) and not analysis_results["unusual_keywords"].empty:
-        uk_top5 = analysis_results["unusual_keywords"].head(5)
+        uk_top10 = analysis_results["unusual_keywords"].head(10)
         uk_facts = [
             {"title": row["keyword"], "value": f"{row['idf']}배"}
-            for _, row in uk_top5.iterrows()
+            for _, row in uk_top10.iterrows()
         ]
         right_col = _section("📈  오늘의 트렌드 키워드", [
             {"type": "FactSet", "facts": uk_facts},
@@ -167,6 +167,73 @@ def _build_message(analysis_results, copies=None):
     }
 
     return card
+
+
+def send_instagram_new_posts(new_posts_df, webhook_url=None, title_override=None):
+    """인스타그램 신규 게시물을 Teams로 전송합니다."""
+    url = webhook_url or TEAMS_WEBHOOK_URL
+    if not url or new_posts_df.empty:
+        return False
+
+    now = datetime.now().strftime("%Y-%m-%d %H:%M")
+    title = title_override or "📱  인스타그램 신규 게시물"
+    items = []
+    for _, row in new_posts_df.iterrows():
+        account = row.get("account", "")
+        caption = str(row.get("caption", ""))[:150]
+        if len(str(row.get("caption", ""))) > 150:
+            caption += "..."
+        permalink = row.get("permalink", "")
+        like_count = row.get("like_count", 0)
+        comments_count = row.get("comments_count", 0)
+        media_type = row.get("media_type", "")
+
+        block = {
+            "type": "Container",
+            "separator": True,
+            "spacing": "Medium",
+            "items": [
+                {"type": "TextBlock", "text": f"**@{account}**", "weight": "Bolder", "size": "Medium"},
+                {"type": "TextBlock", "text": caption, "wrap": True, "spacing": "Small"},
+                {
+                    "type": "FactSet",
+                    "facts": [
+                        {"title": "좋아요", "value": str(like_count)},
+                        {"title": "댓글", "value": str(comments_count)},
+                        {"title": "유형", "value": media_type},
+                    ],
+                },
+                {"type": "TextBlock", "text": f"[게시물 보기]({permalink})", "wrap": True, "size": "Small"},
+            ],
+        }
+        items.append(block)
+
+    body = [
+        {
+            "type": "Container",
+            "style": "emphasis",
+            "bleed": True,
+            "items": [
+                {"type": "TextBlock", "text": title, "size": "Large", "weight": "Bolder", "horizontalAlignment": "Center"},
+                {"type": "TextBlock", "text": now, "horizontalAlignment": "Center", "isSubtle": True, "spacing": "None"},
+            ],
+        },
+        *items,
+    ]
+
+    card = {
+        "type": "message",
+        "attachments": [{
+            "contentType": "application/vnd.microsoft.card.adaptive",
+            "content": {"$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "type": "AdaptiveCard", "version": "1.4", "body": body},
+        }],
+    }
+
+    try:
+        r = requests.post(url, data=json.dumps(card), headers={"Content-Type": "application/json"}, timeout=30)
+        return r.status_code in (200, 202)
+    except Exception:
+        return False
 
 
 def send_error_to_teams(error_message):
