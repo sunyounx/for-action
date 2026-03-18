@@ -68,7 +68,7 @@ def _tokenizer(text, exclude: set[str] | None = None):
 def compute_tfidf_keywords(
     posts_df: pd.DataFrame,
     content_col: str = "content_text",
-    top_n: int = 20,
+    top_n: int | None = 20,
     per_post_top_k: int = 5,
 ) -> tuple[pd.DataFrame, dict[str, list[str]]]:
     """게시물별 content_text에서 TF-IDF 키워드 추출 + engagement 집계.
@@ -76,7 +76,7 @@ def compute_tfidf_keywords(
     Args:
         posts_df: content_text, like_count, comments_count, media_id 컬럼 필요
         content_col: 텍스트 컬럼명
-        top_n: 전체 상위 키워드 개수
+        top_n: 전체 상위 키워드 개수. None이면 전체 반환
         per_post_top_k: 게시물별 상위 키워드 개수
 
     Returns:
@@ -108,6 +108,7 @@ def compute_tfidf_keywords(
         for d in valid_docs:
             all_kw.extend(d.split())
         cnt = Counter(all_kw)
+        n = top_n if top_n is not None else len(cnt)
         rows = [
             {
                 "keyword": k,
@@ -116,7 +117,7 @@ def compute_tfidf_keywords(
                 "comment_sum": valid_df["comments_count"].sum() if "comments_count" in valid_df else 0,
                 "doc_count": 1,
             }
-            for k, c in cnt.most_common(top_n)
+            for k, c in cnt.most_common(n)
         ]
         kws_per_post = {}
         if "media_id" in valid_df.columns and len(valid_df) > 0:
@@ -126,14 +127,15 @@ def compute_tfidf_keywords(
 
     vectorizer = TfidfVectorizer(
         analyzer=lambda doc: doc.split(),
-        max_features=500,
+        max_features=None if top_n is None else 500,
         min_df=1,
     )
 
     # IDF: 리뷰 corpus 기반 (도메인에서 희소한 키워드 = 트렌드)
+    # top_n=None(전체)일 때는 인스타 게시물만으로 fit → 인스타에서 추출한 모든 키워드 반환
     review_raw = _load_review_corpus()
     review_docs = [" ".join(_tokenizer(t, exclude=exclude)) for t in review_raw if t.strip()]
-    use_review_idf = len(review_docs) >= MIN_REVIEW_CORPUS_DOCS
+    use_review_idf = top_n is not None and len(review_docs) >= MIN_REVIEW_CORPUS_DOCS
 
     if use_review_idf:
         vectorizer.fit(review_docs)
@@ -141,6 +143,8 @@ def compute_tfidf_keywords(
         print(f"  [IDF] 리뷰 corpus {len(review_docs)}건 기준")
     else:
         X = vectorizer.fit_transform(valid_docs)
+        if top_n is None:
+            print(f"  [IDF] 인스타 게시물 기준 (전체 키워드)")
 
     terms = vectorizer.get_feature_names_out()
     idf = vectorizer.idf_
@@ -151,7 +155,7 @@ def compute_tfidf_keywords(
     tfidf_max = max_per_col.toarray().ravel() if hasattr(max_per_col, "toarray") else np.asarray(max_per_col).ravel()
     idf_arr = np.asarray(idf).ravel()
     scores = (tfidf_max * (idf_arr ** 1.5)).astype(float)
-    idx = np.argsort(-scores)[:top_n]
+    idx = np.argsort(-scores)[:top_n] if top_n is not None else np.argsort(-scores)
 
     # 키워드별 engagement: 해당 키워드가 등장한 게시물들의 like/comment 합
     keyword_to_posts = {}

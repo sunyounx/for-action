@@ -137,6 +137,9 @@ python run_instagram_daily.py --date today
 
 # 특정 날짜
 python run_instagram_daily.py --date 2026-03-14
+
+# 전체 키워드 CSV 저장 (data/instagram_keywords_YYYY-MM-DD.csv)
+python run_instagram_daily.py --date yesterday --save-keywords
 ```
 
 ---

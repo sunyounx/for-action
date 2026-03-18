@@ -239,7 +239,7 @@ def pick_notable_posts(posts_df: pd.DataFrame, top_n: int = 5) -> pd.DataFrame:
     return pd.DataFrame(matched)
 
 
-def build_insights(posts_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+def build_insights(posts_df: pd.DataFrame, keyword_top_n: int | None = 20) -> tuple[pd.DataFrame, pd.DataFrame]:
     """TF-IDF 키워드 + 주목할 만한 영상 생성.
 
     Returns:
@@ -260,7 +260,7 @@ def build_insights(posts_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
 
     t0 = time.perf_counter()
     print("  [2/3] TF-IDF 키워드 계산 중...")
-    keywords_df, keywords_per_post = compute_tfidf_keywords(df_with_content, top_n=20)
+    keywords_df, keywords_per_post = compute_tfidf_keywords(df_with_content, top_n=keyword_top_n)
     t_tfidf = time.perf_counter() - t0
     if not keywords_df.empty:
         print(f"  트렌드 키워드 {len(keywords_df)}개")
@@ -278,9 +278,9 @@ def build_insights(posts_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 
 # 하위 호환: 기존 run_instagram_daily에서 사용
-def extract_insights_for_posts(posts_df: pd.DataFrame) -> dict:
+def extract_insights_for_posts(posts_df: pd.DataFrame, keyword_top_n: int | None = 20) -> dict:
     """신규: keywords_df + notable_df + keywords_per_post 반환."""
-    keywords_df, notable_df, keywords_per_post = build_insights(posts_df)
+    keywords_df, notable_df, keywords_per_post = build_insights(posts_df, keyword_top_n=keyword_top_n)
     return {"keywords": keywords_df, "notable": notable_df, "keywords_per_post": keywords_per_post}
 
 

@@ -19,6 +19,11 @@ def parse_args():
         default="yesterday",
         help="yesterday | today | 또는 ISO 날짜 (예: 2026-03-01)",
     )
+    parser.add_argument(
+        "--save-keywords",
+        action="store_true",
+        help="추출한 전체 키워드를 CSV로 저장 (data/instagram_keywords_YYYY-MM-DD.csv)",
+    )
     return parser.parse_args()
 
 
@@ -59,12 +64,20 @@ def main():
     print(f"\n  {target_date} 올라온 게시물 {len(daily_df)}건")
     print("  인사이트 추출 중...")
     t0 = time.perf_counter()
-    insights = extract_insights_for_posts(daily_df)
+    keyword_top_n = None if args.save_keywords else 20  # None = 전체 키워드
+    insights = extract_insights_for_posts(daily_df, keyword_top_n=keyword_top_n)
     t_insights = time.perf_counter() - t0
     has_keywords = insights.get("keywords") is not None and not insights.get("keywords").empty
     has_notable = insights.get("notable") is not None and not insights.get("notable").empty
     print(f"  인사이트 추출 완료 (키워드: {has_keywords}, 주목영상: {has_notable})")
     print(f"  [소요] extract_insights_for_posts: {t_insights:.1f}초")
+
+    if args.save_keywords and insights.get("keywords") is not None and not insights["keywords"].empty:
+        from pathlib import Path
+        kw_path = Path(__file__).parent / "data" / f"instagram_keywords_{target_date}.csv"
+        kw_path.parent.mkdir(exist_ok=True)
+        insights["keywords"].to_csv(kw_path, index=False, encoding="utf-8-sig")
+        print(f"  전체 키워드 저장: {kw_path} ({len(insights['keywords'])}개)")
 
     t0 = time.perf_counter()
     selected = pick_top_for_teams(daily_df, insights)
