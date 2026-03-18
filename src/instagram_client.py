@@ -257,10 +257,11 @@ def fetch_and_save(force_refresh: bool = True):
     return load_instagram_cache()
 
 
-def fetch_posts_by_date(target_date: date, limit_per_account: int = 1) -> tuple[pd.DataFrame, pd.DataFrame]:
+def fetch_posts_by_date(target_date: date, limit_per_account: int = 5) -> tuple[pd.DataFrame, pd.DataFrame]:
     """target_date에 올라온 게시물만 반환 (수집 시점이 아닌 게시일 기준).
 
-    - 계정당 가장 최신 1건만 API로 가져옴 (limit_per_account=1)
+    - 계정당 limit_per_account건 API로 가져옴 (기본 5)
+      - 대표 게시물(최대 3개)이 API 상단에 오므로, 여러 건 수집 후 날짜 필터링
     - timestamp(API): 게시물이 인스타에 올라온 시각
     - 날짜 불일치 시 제외 (target_date와 다르면 daily_df에 포함 안 함)
     - 미디어 파일 이미 저장되어 있으면 재다운로드 스킵 (_flatten_media)
