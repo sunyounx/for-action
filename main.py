@@ -3,8 +3,11 @@ import sys
 import io
 import time
 import traceback
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd
+
+KST = timezone(timedelta(hours=9))
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
@@ -98,6 +101,13 @@ def main():
             use_date_filter = True
             target = args.date if args.date else None
             filter_yesterday = args.yesterday or (not args.today_only and not args.date)
+            # --date yesterday | today → 실제 날짜로 변환
+            if target == "yesterday":
+                target = (datetime.now(KST) - timedelta(days=1)).strftime("%Y-%m-%d")
+                filter_yesterday = True
+            elif target == "today":
+                target = datetime.now(KST).strftime("%Y-%m-%d")
+                filter_yesterday = False
             today_df = filter_by_date(full_df, target, yesterday=filter_yesterday)
 
         if use_date_filter:

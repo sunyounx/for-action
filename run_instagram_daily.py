@@ -54,14 +54,15 @@ def main():
     print(f"\n  {target_date} 올라온 게시물 {len(daily_df)}건")
     print("  인사이트 추출 중...")
     insights = extract_insights_for_posts(daily_df)
-    print(f"  인사이트 추출 완료: {len(insights)}건")
+    has_keywords = insights.get("keywords") is not None and not insights.get("keywords").empty
+    has_notable = insights.get("notable") is not None and not insights.get("notable").empty
+    print(f"  인사이트 추출 완료 (키워드: {has_keywords}, 주목영상: {has_notable})")
 
     selected = pick_top_for_teams(daily_df, insights)
-    if selected.empty:
-        print("  Teams 전송할 게시물 없음.")
+    if not has_keywords and selected.empty:
+        print("  Teams 전송할 내용 없음.")
         return
 
-    print(f"  Teams 전송: {len(selected)}건")
     if send_instagram_daily_insights(selected, insights):
         print("  Teams 전송 완료")
     else:

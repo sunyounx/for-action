@@ -35,11 +35,13 @@ copy-keyword-automation/
 │   ├── data_loader.py         # CSV / Google Sheets 로딩
 │   ├── preprocessor.py        # 텍스트 전처리
 │   ├── analyzer.py            # NLP (빈도, TF-IDF, 테마별, 신규 표현)
-│   ├── copy_generator.py     # AI 표현 추출 + 카피 생성 (Gemini)
+│   ├── copy_generator.py      # AI 표현 추출 + 카피 생성 (Gemini)
 │   ├── notifier.py            # Teams Adaptive Card
 │   ├── embedding_store.py     # ko-sroberta 벡터 (신규 표현 탐지)
-│   ├── instagram_client.py   # Instagram Graph API
-│   └── instagram_insights.py  # Gemini Vision/Audio 인사이트
+│   ├── instagram_client.py    # Instagram Graph API
+│   ├── instagram_insights.py  # 텍스트 추출 + 주목 영상 선정 (Gemini)
+│   ├── instagram_keywords.py  # TF-IDF 키워드 (리뷰 corpus IDF)
+│   └── subtitle_extractor.py  # EasyOCR (자막/이미지 텍스트)
 ├── data/                      # 캐시 (reviews, insta_cache, insta_media)
 ├── credentials/
 └── output/                    # WordCloud 등
@@ -84,12 +86,15 @@ copy-keyword-automation/
 ### 3. Instagram 일일 인사이트 (run_instagram_daily.py)
 
 || 단계 || 작업 || 비고 ||
-| 수집 | Instagram Graph API → Business Discovery → 당일 게시물 | INSTAGRAM_TARGETS 계정당, like_count+comments_count 정렬 |
-| 인사이트 | 이미지 → Gemini Vision / 영상 → ffmpeg 오디오 → Gemini Audio | insights dict |
-| 선정 | pick_top_for_teams | 뷰티/건강기능식품 마케팅 가치 기준 베스트 3 (engagement 무관) |
-| 전송 | send_instagram_daily_insights | Teams Adaptive Card (이미지 미리보기 + permalink) |
+| 수집 | Instagram Graph API → Business Discovery → 당일 게시물 | INSTAGRAM_TARGETS 계정당 |
+| 텍스트 추출 | VIDEO: 전사(Gemini) + EasyOCR 자막 / IMAGE: EasyOCR | content_text per post |
+| 트렌드 키워드 | TF-IDF (리뷰 corpus IDF) → max×IDF^1.5 상위 20개 | instagram_keywords |
+| 주목 영상 | Gemini가 마케팅 가치 기준 3~5개 선정 | pick_notable_posts |
+| 전송 | send_instagram_daily_insights | Teams: 2열 FactSet 키워드 + 영상별 트렌드 키워드 |
 
-*흐름:* 수집 → 인사이트 추출 → 베스트 3 선정 → Teams 전송
+*흐름:* 수집 → 텍스트 추출 → TF-IDF 키워드 → 주목 영상 선정 → Teams 전송
+
+**IDF corpus:** 리뷰 캐시(`data/reviews_cache.parquet`) 또는 `sample.csv` (10건 이상 시 사용)
 
 ---
 
@@ -174,6 +179,8 @@ schtasks /create /tn "KeywordAutomation" /tr "C:\path\to\run_daily.bat" /sc dail
 
 ## Teams 전송 항목
 
+### 리뷰 분석 (main.py)
+
 | 섹션 | 출처 |
 |------|------|
 | 핵심 키워드 (TF-IDF) | analyzer.tfidf_analysis (상위 10개) |
@@ -182,6 +189,14 @@ schtasks /create /tn "KeywordAutomation" /tr "C:\path\to\run_daily.bat" /sc dail
 | 의미적 신규 표현 | embedding_store.find_novel (최대 10개) |
 | AI 생성 카피 | 광고 카피라이터, 숏폼 영상 후킹 (각 3줄) |
 
+### Instagram 일일 인사이트 (run_instagram_daily.py)
+
+| 섹션 | 출처 |
+|------|------|
+| 트렌드 키워드 | instagram_keywords (리뷰 IDF 기반 TF-IDF, 2열 FactSet) |
+| 주목할 만한 영상 | pick_notable_posts (Gemini 선정) + permalink |
+| 영상별 트렌드 키워드 | 해당 영상 OCR/전사에서 추출한 상위 5개 키워드 (permalink 밑) |
+
 ---
 
 ## 기술 스택
@@ -189,7 +204,8 @@ schtasks /create /tn "KeywordAutomation" /tr "C:\path\to\run_daily.bat" /sc dail
 | 구분 | 기술 |
 |------|------|
 | NLP | kiwipiepy, scikit-learn, sentence-transformers (ko-sroberta) |
-| AI | Gemini 2.5 Flash (카피, 인상적 표현, Vision, Audio) |
+| AI | Gemini 2.5 Flash (카피, 인상적 표현, 영상 전사, 주목 영상 선정) |
+| OCR | EasyOCR (자막/이미지 텍스트 추출) |
 | 데이터 | Google Sheets (gspread), CSV, Parquet |
 | 알림 | Teams Adaptive Card Webhook |
 | 스케줄 | GitHub Actions (매일 KST 11:00) |
@@ -209,6 +225,8 @@ TEAMS_WEBHOOK_URL=
 INSTAGRAM_ACCESS_TOKEN=
 INSTAGRAM_USER_ID=
 INSTAGRAM_TARGETS=account1,account2
+# VIDEO: transcript | ocr(속도↑) | both(기본)
+# INSTAGRAM_VIDEO_MODE=ocr
 ```
 
 ### Google Sheets 연동
@@ -231,4 +249,4 @@ INSTAGRAM_TARGETS=account1,account2
 | 날짜 필터 + CLI | 완료 (기본: 어제, --all/--today-only/--date) |
 | 자동 스케줄링 | 완료 (GitHub Actions KST 11:00) |
 | AI 인상적 표현 + 신규 표현 | 완료 (ko-sroberta 벡터, 유사도 0.7 기준) |
-| Instagram 일일 인사이트 | 완료 (Vision/Audio, 베스트 3) |
+| Instagram 일일 인사이트 | 완료 (OCR+전사+TF-IDF, 리뷰 IDF, 주목 영상+영상별 키워드) |

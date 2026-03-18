@@ -4,6 +4,7 @@ import google.generativeai as genai
 import pandas as pd
 
 from src.config import GEMINI_API_KEY
+from src.copy_persona import COPY_PERSONA_PROMPT, EXTRACT_LEGAL_GUIDE
 
 genai.configure(api_key=GEMINI_API_KEY)
 model = genai.GenerativeModel("gemini-2.5-flash")
@@ -52,7 +53,7 @@ def extract_special_expressions(df=None, phrases=None, reviews=None, top_n=10):
         n_items = len(reviews[:80])
         prompt = f"""아래는 뷰티/건강기능식품 고객 리뷰 {n_items}개입니다.
 각 리뷰에서 광고 카피 소재로 활용할 수 있는, 인상적이고 독특한 표현(문장 또는 구)을 추출해 최대 {top_n}개 골라주세요.
-
+{EXTRACT_LEGAL_GUIDE}
 선정 기준:
 - "좋아요", "맛있어요", "배송 빨라요", "효과 좋아요" 같은 뻔한 표현은 반드시 제외
 - 구체적 경험 묘사 (Before→After 변화, 신체 부위 구체 언급)
@@ -95,7 +96,7 @@ def extract_special_expressions(df=None, phrases=None, reviews=None, top_n=10):
     n_phrases = len(phrases[:150])
     prompt = f"""아래는 뷰티/건강기능식품 고객 리뷰에서 추출한 어구 {n_phrases}개입니다.
 이 중에서 광고 카피 소재로 활용할 수 있는, 인상적이고 독특한 표현을 최대 {top_n}개 골라주세요.
-
+{EXTRACT_LEGAL_GUIDE}
 중요: 가능한 한 많이 선택해주세요. 어구가 10개 미만이면 뻔한 표현만 제외하고 전부 나열해주세요.
 
 선정 기준:
@@ -165,8 +166,7 @@ def generate_copies(analysis_results, personas=None):
     for name, desc in personas.items():
         persona_block += f"\n### {name}\n설명: {desc}\n"
 
-    prompt = f"""당신은 뷰티/건강기능식품 브랜드의 마케팅 카피를 작성하는 전문가입니다.
-
+    prompt = f"""{COPY_PERSONA_PROMPT}
 아래는 고객 리뷰에서 추출한 핵심 키워드와 테마별 소구 표현입니다.
 
 [ 핵심 키워드 ]
@@ -208,6 +208,65 @@ def generate_copies(analysis_results, personas=None):
         print(f"{copy_text}\n")
 
     return results
+
+
+def generate_copies_from_content(content_text: str, personas=None):
+    """인스타그램 영상 등 단일 콘텐츠(음성+자막)에서 키워드·카피 생성. 리뷰 형식과 동일.
+
+    Returns:
+        (full_insight_text, copies_dict) - full_insight_text는 키워드+테마+카피 전체, copies_dict는 페르소나별 카피
+    """
+    if personas is None:
+        personas = PERSONAS
+
+    if not (content_text or content_text.strip()):
+        return "", {}
+
+    persona_block = ""
+    for name, desc in personas.items():
+        persona_block += f"\n### {name}\n설명: {desc}\n"
+
+    prompt = f"""{COPY_PERSONA_PROMPT}
+아래는 인스타그램 영상의 음성 전사와 화면 자막입니다. 이 내용을 분석하여:
+
+1) 핵심 키워드 10개 추출
+2) 테마별(효과·변화, 맛·식감, 패키징·배송, 기타) 소구 표현 2~3개씩 추출
+3) 아래 {len(personas)}개 페르소나 각각에 맞는 광고 카피 5개씩 생성
+
+조건:
+- 고객의 실제 언어를 살려서 공감을 유도할 것
+- 각 카피는 한 문장 또는 두 문장 이내로 작성
+- 핵심 키워드를 자연스럽게 포함할 것
+- 각 페르소나의 톤앤매너를 철저히 유지할 것
+
+출력 형식 (반드시 이 형식을 지켜주세요):
+[ 핵심 키워드 ]
+키워드1, 키워드2, 키워드3, ...
+
+[ 테마별 고객 표현 ]
+  [ 효과·변화 ]
+    - 표현1
+  [ 맛·식감 ]
+    - 표현2
+  ...
+
+{persona_block}
+
+각 페르소나별로 "### 페르소나명" 헤더 후 번호가 매겨진 카피 5개.
+
+---
+[ 콘텐츠 ]
+{content_text[:4000]}
+
+---
+위 형식대로 출력:"""
+
+    text = _call_gemini(prompt, "인스타 카피 생성")
+    if not text:
+        return "", {}
+
+    copies = _parse_persona_copies(text, list(personas.keys()))
+    return text, copies
 
 
 def _parse_persona_copies(text, persona_names):

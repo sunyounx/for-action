@@ -18,6 +18,8 @@ FFMPEG_PATH = os.getenv("FFMPEG_PATH", "").strip()
 INSTAGRAM_ACCESS_TOKEN = os.getenv("INSTAGRAM_ACCESS_TOKEN", "").strip()
 INSTAGRAM_USER_ID = os.getenv("INSTAGRAM_USER_ID", "").strip()
 INSTAGRAM_TARGETS = [t.strip() for t in os.getenv("INSTAGRAM_TARGETS", "").split(",") if t.strip()]
+# VIDEO 텍스트: transcript(전사만) | ocr(자막OCR만) | both(둘 다, 기본)
+INSTAGRAM_VIDEO_MODE = (os.getenv("INSTAGRAM_VIDEO_MODE", "both") or "both").strip().lower()
 
 SAMPLE_CSV_PATH = BASE_DIR / "sample.csv"
 

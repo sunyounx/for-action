@@ -237,46 +237,13 @@ def send_instagram_new_posts(new_posts_df, webhook_url=None, title_override=None
 
 
 def send_instagram_daily_insights(posts_df, insights: dict, webhook_url=None, title_override=None):
-    """인스타그램 일일 인사이트(마케팅 가치 높은 순 베스트 N)를 Teams로 전송."""
+    """인스타그램 일일 인사이트: 트렌드 키워드 + 주목할 만한 영상 → Teams 전송."""
     url = webhook_url or TEAMS_WEBHOOK_URL
-    if not url or posts_df.empty:
+    if not url:
         return False
 
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
     title = title_override or "📱 인스타그램 일일 인사이트"
-    items = []
-    for _, row in posts_df.iterrows():
-        account = row.get("account", "")
-        cap_raw = str(row.get("caption", ""))
-        caption = cap_raw[:50] + "..." if len(cap_raw) > 50 else cap_raw
-        permalink = row.get("permalink", "")
-        media_url = row.get("media_url", "") or ""
-        like_count = row.get("like_count", 0)
-        comments_count = row.get("comments_count", 0)
-        media_type = row.get("media_type", "")
-        media_id = str(row.get("media_id", ""))
-        insight = insights.get(media_id, "(인사이트 없음)")
-
-        block_items = [
-            {"type": "TextBlock", "text": f"**@{account}**", "weight": "Bolder", "size": "Medium"},
-            {"type": "TextBlock", "text": caption, "wrap": True, "spacing": "Small", "isSubtle": True},
-            {"type": "TextBlock", "text": f"♥{like_count} 💬{comments_count} · {media_type}", "wrap": True, "spacing": "None", "size": "Small", "isSubtle": True},
-        ]
-        if media_type != "VIDEO" and media_url:
-            block_items.insert(2, {"type": "Image", "url": media_url, "size": "Medium", "spacing": "Small"})
-        block_items.extend([
-            {"type": "TextBlock", "text": insight, "wrap": True, "spacing": "Small"},
-            {"type": "TextBlock", "text": f"[보기]({permalink})", "wrap": True, "size": "Small"},
-        ])
-
-        block = {
-            "type": "Container",
-            "separator": True,
-            "spacing": "Medium",
-            "items": block_items,
-        }
-        items.append(block)
-
     body = [
         {
             "type": "Container",
@@ -287,8 +254,83 @@ def send_instagram_daily_insights(posts_df, insights: dict, webhook_url=None, ti
                 {"type": "TextBlock", "text": now, "horizontalAlignment": "Center", "isSubtle": True, "spacing": "None"},
             ],
         },
-        *items,
     ]
+
+    # 섹션 1: 트렌드 키워드 (리뷰처럼 2열 FactSet)
+    keywords_df = insights.get("keywords")
+    if isinstance(keywords_df, pd.DataFrame) and not keywords_df.empty:
+        top15 = keywords_df.head(15)
+        facts = [
+            {"title": row.get("keyword", ""), "value": f"♥{row.get('like_sum', 0)} 💬{row.get('comment_sum', 0)} · {row.get('doc_count', 0)}건"}
+            for _, row in top15.iterrows()
+        ]
+        mid = (len(facts) + 1) // 2
+        left_facts = facts[:mid]
+        right_facts = facts[mid:]
+        columns = []
+        if left_facts:
+            columns.append({
+                "type": "Column",
+                "width": "1",
+                "items": [{"type": "FactSet", "facts": left_facts}],
+            })
+        if right_facts:
+            columns.append({
+                "type": "Column",
+                "width": "1",
+                "items": [{"type": "FactSet", "facts": right_facts}],
+            })
+        body.append({
+            "type": "Container",
+            "separator": True,
+            "spacing": "Medium",
+            "items": [
+                {"type": "TextBlock", "text": "🔑  트렌드 키워드", "weight": "Bolder", "size": "Medium", "spacing": "Small"},
+                {"type": "ColumnSet", "columns": columns} if columns else {"type": "TextBlock", "text": "(없음)", "isSubtle": True},
+            ],
+        })
+
+    # 섹션 2: 주목할 만한 영상 (영상 링크 밑에 해당 영상 트렌드 키워드)
+    notable_df = posts_df if not posts_df.empty else pd.DataFrame()
+    keywords_per_post = insights.get("keywords_per_post") or {}
+    if isinstance(notable_df, pd.DataFrame) and not notable_df.empty:
+        for _, row in notable_df.iterrows():
+            account = row.get("account", "")
+            cap_raw = str(row.get("caption", ""))
+            caption = cap_raw[:50] + "..." if len(cap_raw) > 50 else cap_raw
+            permalink = row.get("permalink", "")
+            media_url = row.get("media_url", "") or ""
+            like_count = row.get("like_count", 0)
+            comments_count = row.get("comments_count", 0)
+            media_type = row.get("media_type", "")
+            reason = row.get("reason", "")
+            media_id = str(row.get("media_id", ""))
+
+            block_items = [
+                {"type": "TextBlock", "text": f"**@{account}**", "weight": "Bolder", "size": "Medium"},
+                {"type": "TextBlock", "text": caption, "wrap": True, "spacing": "Small", "isSubtle": True},
+                {"type": "TextBlock", "text": f"♥{like_count} 💬{comments_count} · {media_type}", "wrap": True, "spacing": "None", "size": "Small", "isSubtle": True},
+            ]
+            if media_type != "VIDEO" and media_url:
+                block_items.insert(2, {"type": "Image", "url": media_url, "size": "Medium", "spacing": "Small"})
+            if reason:
+                block_items.append({"type": "TextBlock", "text": f"**주목 이유:** {reason}", "wrap": True, "spacing": "Small"})
+            block_items.append({"type": "TextBlock", "text": f"[보기]({permalink})", "wrap": True, "size": "Small"})
+
+            # OCR+전사+프레임에서 추출한 트렌드 키워드 (영상 링크 밑에 표시)
+            post_kws = keywords_per_post.get(media_id, [])
+            if post_kws:
+                block_items.append({"type": "TextBlock", "text": f"🔑  트렌드 키워드: {', '.join(post_kws)}", "wrap": True, "spacing": "Small", "size": "Small", "isSubtle": True})
+
+            body.append({
+                "type": "Container",
+                "separator": True,
+                "spacing": "Medium",
+                "items": block_items,
+            })
+
+    if len(body) <= 1:
+        return False
 
     card = {
         "type": "message",

@@ -115,13 +115,15 @@ def _flatten_media(media: dict, account: str) -> list[dict]:
     media_url = media.get("media_url", "")
     thumbnail_url = media.get("thumbnail_url", "") or ""
 
-    # 메인 미디어
+    # 메인 미디어 (이미 있으면 다운로드 스킵)
     local_path = ""
     if media_url:
         ext = _extract_extension(media_url)
         media_dir = INSTA_MEDIA_DIR / account
         save_path = media_dir / f"{media_id}.{ext}"
-        if _download_media(media_url, save_path):
+        if save_path.exists():
+            local_path = str(save_path.relative_to(DATA_DIR))
+        elif _download_media(media_url, save_path):
             local_path = str(save_path.relative_to(DATA_DIR))
 
     records.append({
@@ -150,7 +152,9 @@ def _flatten_media(media: dict, account: str) -> list[dict]:
             ext = _extract_extension(child_url)
             media_dir = INSTA_MEDIA_DIR / account
             save_path = media_dir / f"{child_id}.{ext}"
-            if _download_media(child_url, save_path):
+            if save_path.exists():
+                child_local = str(save_path.relative_to(DATA_DIR))
+            elif _download_media(child_url, save_path):
                 child_local = str(save_path.relative_to(DATA_DIR))
 
         records.append({
