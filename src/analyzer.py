@@ -29,7 +29,7 @@ if os.path.exists(FONT_PATH):
     matplotlib.rcParams["font.family"] = fm.FontProperties(fname=FONT_PATH).get_name()
 matplotlib.rcParams["axes.unicode_minus"] = False
 
-NOUN_TAGS = {"NNG", "NNP"}
+NOUN_TAGS = {"NNG", "NNP", "SL"}  # SL: 외래어 (TMI, OMG 등)
 ADJ_TAGS = {"VA"}
 STOPWORDS = {"것", "거", "수", "때", "듯", "중", "번", "곳", "점", "게", "좀"}
 

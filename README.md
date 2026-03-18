@@ -199,6 +199,21 @@ schtasks /create /tn "KeywordAutomation" /tr "C:\path\to\run_daily.bat" /sc dail
 
 ---
 
+## 키워드 추출 (Kiwi)
+
+`analyzer.extract_keywords`는 Kiwi 형태소 분석 결과에서 다음 태그를 키워드로 추출합니다.
+
+| 태그 | 설명 | 예시 |
+|------|------|------|
+| NNG | 일반명사 | 맛집, 두쫀쿠 |
+| NNP | 고유명사 | 샤갈, 레알 |
+| SL | 외래어 | TMI, OMG |
+| VA | 형용사 | 맛있다, 좋다 |
+
+*NNG, NNP, SL은 `NOUN_TAGS`로 통합 처리. 신조어·외래어도 트렌드 키워드에 포함됩니다.*
+
+---
+
 ## 기술 스택
 
 | 구분 | 기술 |
@@ -250,3 +265,4 @@ INSTAGRAM_TARGETS=account1,account2
 | 자동 스케줄링 | 완료 (GitHub Actions KST 11:00) |
 | AI 인상적 표현 + 신규 표현 | 완료 (ko-sroberta 벡터, 유사도 0.7 기준) |
 | Instagram 일일 인사이트 | 완료 (OCR+전사+TF-IDF, 리뷰 IDF, 주목 영상+영상별 키워드) |
+| 키워드 추출 태그 확장 | 완료 (NNG, NNP, SL 포함 — 외래어·신조어 키워드 추출) |
