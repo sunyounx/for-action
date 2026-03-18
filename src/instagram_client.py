@@ -188,12 +188,15 @@ def fetch_all_targets(targets: list[str] = None, limit_per_account: int = 25) ->
         target = target.strip()
         if not target:
             continue
+        t0 = time.perf_counter()
         print(f"  [{target}] 수집 중...")
         try:
             media_list = fetch_business_discovery(target, limit=limit_per_account)
             for m in media_list:
                 all_records.extend(_flatten_media(m, target))
-            print(f"    -> {len([r for r in all_records if r['account'] == target and not r['is_carousel_child']])}개 게시물")
+            elapsed = time.perf_counter() - t0
+            n_main = len([r for r in all_records if r["account"] == target and not r.get("is_carousel_child")])
+            print(f"    -> {n_main}개 게시물 ({elapsed:.1f}초)")
         except Exception as e:
             print(f"    [오류] {e}")
         time.sleep(1)  # Rate limit

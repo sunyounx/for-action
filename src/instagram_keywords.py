@@ -13,6 +13,25 @@ INSTA_STOPWORDS = {
     "해시태그", "해시", "태그", "dm", "dm", "링크", "프로필", "계정",
 }
 
+KEYWORD_EXCLUDE_PATH = BASE_DIR / "data" / "instagram_keyword_exclude.txt"
+
+
+def _load_keyword_exclude() -> set[str]:
+    """제거 단어 리스트 로드 (data/instagram_keyword_exclude.txt). 직접 편집 가능."""
+    out = set(INSTA_STOPWORDS)
+    if not KEYWORD_EXCLUDE_PATH.exists():
+        return out
+    try:
+        with open(KEYWORD_EXCLUDE_PATH, encoding="utf-8") as f:
+            for line in f:
+                w = line.strip().split("#")[0].strip()
+                if w:
+                    out.add(w)
+    except Exception:
+        pass
+    return out
+
+
 REVIEWS_CACHE_PATH = BASE_DIR / "data" / "reviews_cache.parquet"
 SAMPLE_CSV_PATH = BASE_DIR / "sample.csv"
 MIN_REVIEW_CORPUS_DOCS = 10  # 이 수 이상이면 리뷰 IDF 사용
@@ -39,10 +58,11 @@ def _load_review_corpus() -> list[str]:
 
 
 # analyzer: 공백으로 구분된 키워드 문자열을 그대로 사용
-def _tokenizer(text):
-    """텍스트 → Kiwi 키워드 리스트 (인스타 stopwords 제외)."""
+def _tokenizer(text, exclude: set[str] | None = None):
+    """텍스트 → Kiwi 키워드 리스트 (stopwords + 제거 리스트 제외)."""
+    exc = exclude or _load_keyword_exclude()
     kw = extract_keywords(text)
-    return [w for w in kw if w not in INSTA_STOPWORDS]
+    return [w for w in kw if w not in exc]
 
 
 def compute_tfidf_keywords(
@@ -66,10 +86,11 @@ def compute_tfidf_keywords(
     if posts_df.empty or content_col not in posts_df.columns:
         return empty_result
 
-    # 문서 = 게시물 1건, 토큰화
+    exclude = _load_keyword_exclude()
+    # 문서 = 게시물 1건, 토큰화 (제거 리스트 적용)
     docs = []
     for text in posts_df[content_col].fillna(""):
-        tokens = _tokenizer(str(text))
+        tokens = _tokenizer(str(text), exclude=exclude)
         docs.append(" ".join(tokens))
 
     # 빈 문서 제외
@@ -111,7 +132,7 @@ def compute_tfidf_keywords(
 
     # IDF: 리뷰 corpus 기반 (도메인에서 희소한 키워드 = 트렌드)
     review_raw = _load_review_corpus()
-    review_docs = [" ".join(_tokenizer(t)) for t in review_raw if t.strip()]
+    review_docs = [" ".join(_tokenizer(t, exclude=exclude)) for t in review_raw if t.strip()]
     use_review_idf = len(review_docs) >= MIN_REVIEW_CORPUS_DOCS
 
     if use_review_idf:
@@ -126,9 +147,11 @@ def compute_tfidf_keywords(
 
     # 트렌드 키워드: 많이 등장한 게 아니라 희소·특이한 키워드 우선
     # max(TF-IDF) * IDF^1.5 → 적은 문서에 등장한 키워드에 가중치
-    tfidf_max = X.max(axis=0).A1
-    scores = tfidf_max * (idf ** 1.5)
-    idx = scores.argsort()[::-1][:top_n]
+    max_per_col = X.max(axis=0)
+    tfidf_max = max_per_col.toarray().ravel() if hasattr(max_per_col, "toarray") else np.asarray(max_per_col).ravel()
+    idf_arr = np.asarray(idf).ravel()
+    scores = (tfidf_max * (idf_arr ** 1.5)).astype(float)
+    idx = np.argsort(-scores)[:top_n]
 
     # 키워드별 engagement: 해당 키워드가 등장한 게시물들의 like/comment 합
     keyword_to_posts = {}

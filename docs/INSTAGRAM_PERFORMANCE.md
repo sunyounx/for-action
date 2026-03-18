@@ -7,11 +7,26 @@
 | 항목 | 변경 |
 |------|------|
 | 병렬 처리 | `extract_content_for_all_posts` ThreadPoolExecutor (max_workers=3) |
-| VIDEO 모드 | `INSTAGRAM_VIDEO_MODE` env: `transcript` \| `ocr` \| `both`(기본) |
+| VIDEO 모드 | `INSTAGRAM_VIDEO_MODE` env: `transcript` \| `ocr` \| `both` \| `gemini`(1회 API, 가장 빠름) |
 | OCR 프레임 | fps 1.0→0.5, max_frames 60→15 |
 | 미디어 다운로드 | 파일 있으면 스킵 |
+| 키워드 제거 리스트 | `data/instagram_keyword_exclude.txt` (한 줄에 한 단어, 직접 편집) |
 
 **CPU 병렬:** ThreadPool 사용. Gemini 대기(I/O) 중 다른 스레드가 EasyOCR 실행. PyTorch 연산 시 GIL 해제 → CPU에서도 병렬 효과.
+
+### 벤치마크 기록
+
+실행 시 콘솔 + `data/instagram_benchmark.txt`에 각 단계 소요 시간 기록:
+
+| 단계 | 설명 |
+|------|------|
+| fetch_posts_by_date | API 호출 + 미디어 다운로드 |
+| extract_insights_for_posts | 텍스트 추출 + TF-IDF + 주목 영상 |
+| ├ 텍스트 추출 | 전사 + OCR (병렬) |
+| ├ TF-IDF | 키워드 계산 |
+| ├ 주목 영상 선정 | Gemini 호출 |
+| pick_top_for_teams | notable 선택 |
+| send_instagram_daily_insights | Teams 전송 |
 
 ---
 
