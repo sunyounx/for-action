@@ -317,10 +317,10 @@ def send_instagram_daily_insights(posts_df, insights: dict, webhook_url=None, ti
                 block_items.append({"type": "TextBlock", "text": f"**주목 이유:** {reason}", "wrap": True, "spacing": "Small"})
             block_items.append({"type": "TextBlock", "text": f"[보기]({permalink})", "wrap": True, "size": "Small"})
 
-            # OCR+전사+프레임에서 추출한 트렌드 키워드 (영상 링크 밑에 표시)
+            # OCR+전사+프레임에서 추출한 발굴 키워드 (영상 링크 밑에 표시)
             post_kws = keywords_per_post.get(media_id, [])
             if post_kws:
-                block_items.append({"type": "TextBlock", "text": f"🔑  트렌드 키워드: {', '.join(post_kws)}", "wrap": True, "spacing": "Small", "size": "Small", "isSubtle": True})
+                block_items.append({"type": "TextBlock", "text": f"발굴 키워드: {', '.join(post_kws)}", "wrap": True, "spacing": "Small", "size": "Small", "color": "light"})
 
             body.append({
                 "type": "Container",
