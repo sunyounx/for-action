@@ -202,6 +202,21 @@ schtasks /create /tn "KeywordAutomation" /tr "C:\path\to\run_daily.bat" /sc dail
 
 ---
 
+## TF-IDF 누적 Corpus (Parquet)
+
+TF-IDF의 **IDF(희소성)** 를 강화하기 위해, 매일 파싱된 **전체 토큰 문서**를 Parquet로 누적 저장합니다.
+
+| 파일 | 내용 | 갱신 시점 |
+|------|------|----------|
+| `data/instagram_tfidf_corpus.parquet` | 인스타 게시물 1건 = 문서 1건 (`doc_id=media_id`, `tokens`) | `run_instagram_daily.py` 실행 시 (텍스트 추출 후) |
+| `data/reviews_tfidf_corpus.parquet` | 리뷰 1건 = 문서 1건 (`doc_id=review_id` 우선, `tokens`) | `main.py` 실행 시 (날짜 필터된 df 기준) |
+
+- **Teams 전송**: 상위 키워드만 표시하지만, **Corpus는 전체 토큰**을 누적합니다.
+- **노이즈 관리**: 인스타 쪽은 OCR/전사 노이즈가 누적될 수 있어 `data/instagram_keyword_exclude.txt`를 수시로 조정하세요.
+- **용량 관리(필요 시)**: Corpus가 너무 커지면 “최근 N일만 유지” 같은 컷오프 옵션을 추가하는 방식으로 관리할 수 있습니다.
+
+---
+
 ## 키워드 추출 (Kiwi)
 
 `analyzer.extract_keywords`는 Kiwi 형태소 분석 결과에서 다음 태그를 키워드로 추출합니다.

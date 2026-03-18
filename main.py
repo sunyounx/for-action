@@ -17,6 +17,7 @@ from src.analyzer import run_analysis, extract_review_phrases, daily_unusual_key
 from src.copy_generator import generate_copies, extract_special_expressions
 from src.notifier import send_to_teams, send_error_to_teams
 from src import embedding_store
+from src.tfidf_corpus import update_reviews_corpus
 
 
 def parse_args():
@@ -128,6 +129,13 @@ def main():
                 split = max(int(len(full_sorted) * ratio), 5)
                 historical_df = full_sorted.iloc[:split]
                 today_df = full_sorted.iloc[split:]
+
+        # Corpus 업데이트: (필터된) 오늘 리뷰를 토큰 문서로 Parquet에 누적
+        try:
+            corpus_path = update_reviews_corpus(df)
+            print(f"  [Corpus] 업데이트: {corpus_path.name}")
+        except Exception as e:
+            print(f"  [Corpus] 업데이트 실패: {str(e).split(chr(10))[0][:120]}")
 
         # 임베딩 초기화 (--init-embeddings 또는 최초 실행)
         if args.init_embeddings or (

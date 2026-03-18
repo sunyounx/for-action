@@ -38,20 +38,34 @@ MIN_REVIEW_CORPUS_DOCS = 10  # 이 수 이상이면 리뷰 IDF 사용
 
 
 def _load_review_corpus() -> list[str]:
-    """리뷰 corpus 로드 (IDF 계산용). parquet 캐시 → sample.csv 순."""
+    """리뷰 corpus 로드 (IDF 계산용).
+
+    우선순위:
+    1) 누적 TF-IDF corpus (data/reviews_tfidf_corpus.parquet의 tokens)
+    2) 하위호환: reviews_cache.parquet(content) → sample.csv(content)
+    """
+    try:
+        from src.tfidf_corpus import load_reviews_corpus_tokens
+
+        tokens_docs = load_reviews_corpus_tokens()
+        if tokens_docs:
+            return tokens_docs
+    except Exception:
+        pass
+
     corpus = []
     if REVIEWS_CACHE_PATH.exists():
         try:
             df = pd.read_parquet(REVIEWS_CACHE_PATH)
             if "content" in df.columns and not df.empty:
-                corpus = df["content"].dropna().astype(str).tolist()
+                corpus = [" ".join(_tokenizer(t)) for t in df["content"].dropna().astype(str).tolist() if str(t).strip()]
         except Exception:
             pass
     if not corpus and SAMPLE_CSV_PATH.exists():
         try:
             df = pd.read_csv(SAMPLE_CSV_PATH, encoding="utf-8-sig")
             if "content" in df.columns and not df.empty:
-                corpus = df["content"].dropna().astype(str).tolist()
+                corpus = [" ".join(_tokenizer(t)) for t in df["content"].dropna().astype(str).tolist() if str(t).strip()]
         except Exception:
             pass
     return corpus

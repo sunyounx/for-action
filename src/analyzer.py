@@ -114,11 +114,35 @@ def frequency_analysis(df, top_n=20):
 
 
 def tfidf_analysis(df, top_n=20):
-    """TF-IDF 분석. 각 리뷰를 문서로 취급."""
+    """TF-IDF 분석. 각 리뷰를 문서로 취급.
+
+    기본 동작:
+    - 누적 코퍼스(`data/reviews_tfidf_corpus.parquet`)가 있으면 그 코퍼스로 IDF를 fit
+    - 오늘 df는 transform 대상으로만 사용 (Teams/리포트용)
+
+    누적 코퍼스가 없으면 기존처럼 오늘 df로 fit.
+    """
     tokenized = df["content"].apply(lambda x: " ".join(extract_keywords(x)))
 
-    vectorizer = TfidfVectorizer()
-    tfidf_matrix = vectorizer.fit_transform(tokenized)
+    # 누적 코퍼스 기반 IDF (가능하면 사용)
+    corpus_docs = []
+    try:
+        from src.tfidf_corpus import load_reviews_corpus_tokens
+
+        corpus_docs = load_reviews_corpus_tokens()
+    except Exception:
+        corpus_docs = []
+
+    use_corpus_idf = len(corpus_docs) >= 10
+    vectorizer = TfidfVectorizer(analyzer=lambda doc: doc.split())
+    if use_corpus_idf:
+        vectorizer.fit(corpus_docs)
+        tfidf_matrix = vectorizer.transform(tokenized)
+        print(f"\n[ TF-IDF ] IDF fit on accumulated corpus ({len(corpus_docs)} docs)")
+    else:
+        tfidf_matrix = vectorizer.fit_transform(tokenized)
+        print(f"\n[ TF-IDF ] IDF fit on today's data ({len(tokenized)} docs)")
+
     feature_names = vectorizer.get_feature_names_out()
 
     scores = tfidf_matrix.mean(axis=0).A1
@@ -129,7 +153,11 @@ def tfidf_analysis(df, top_n=20):
     print(f"\n[ TF-IDF TOP {top_n} ]")
     for _, row in tfidf_df.iterrows():
         bar = "█" * int(row["tfidf_score"] * 50)
-        print(f"  {row['keyword']:10s} {row['tfidf_score']:.4f} {bar}")
+        try:
+            print(f"  {row['keyword']:10s} {row['tfidf_score']:.4f} {bar}")
+        except UnicodeEncodeError:
+            # 일부 Windows 콘솔(cp1252 등)에서 한글 출력 시 실패할 수 있음
+            pass
 
     return tfidf_df
 
