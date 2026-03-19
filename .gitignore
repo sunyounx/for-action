@@ -23,6 +23,7 @@ venv/
 
 # Google credentials
 credentials/
+!credentials/*.example
 
 # Output files
 output/

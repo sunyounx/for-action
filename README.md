@@ -97,6 +97,136 @@ copy-keyword-automation/
 
 ## 실행 방법
 
+## 사용법 (신규 사용자용)
+
+처음 프로젝트를 받아 실행하는 사람 기준으로, **설정 → 실행** 순서만 모아둔 섹션입니다.
+
+### 1) 사전 준비
+
+- **Python**: 3.12 권장
+- **ffmpeg**: 설치 권장 (영상/오디오 처리 시 필요)
+- **(Linux) 한글 폰트**: 워드클라우드 출력 시 필요할 수 있음 (`fonts-nanum`)
+
+가상환경(권장):
+
+```bash
+python -m venv .venv
+# Windows
+.venv\\Scripts\\activate
+# Mac/Linux
+source .venv/bin/activate
+```
+
+의존성 설치:
+
+```bash
+pip install -r requirements.txt
+```
+
+### 2) 필수 설정 파일
+
+#### 2.1 `.env` 생성
+
+프로젝트 루트에 `.env` 파일을 생성하고 아래 항목을 채웁니다.
+
+```bash
+# --- Reviews (Google Sheets) ---
+GOOGLE_SHEETS_URL=
+GOOGLE_SHEETS_WORKSHEET=
+GOOGLE_CREDENTIALS_PATH=credentials/service_account.json
+
+# --- AI (Gemini) ---
+GEMINI_API_KEY=
+
+# --- Teams ---
+TEAMS_WEBHOOK_URL=
+
+# --- Instagram (Business Discovery) ---
+INSTAGRAM_ACCESS_TOKEN=
+INSTAGRAM_USER_ID=
+INSTAGRAM_TARGETS=account1,account2
+# VIDEO 텍스트 모드: transcript | ocr | both | gemini
+INSTAGRAM_VIDEO_MODE=both
+
+# --- Corpus cutoff (oldest first, by collected_at) ---
+INSTAGRAM_IDF_MAX_DOCS=200000
+REVIEWS_CORPUS_MAX_DOCS=200000
+```
+
+#### 2.2 Google Sheets 서비스 계정 키
+
+- `credentials/service_account.json` 파일이 필요합니다.
+- 예시 파일이 있으니 아래처럼 복사해서 시작하세요.
+
+```bash
+# Windows (PowerShell)
+copy credentials\\service_account.json.example credentials\\service_account.json
+
+# Mac/Linux
+cp credentials/service_account.json.example credentials/service_account.json
+```
+
+- 해당 서비스 계정 이메일을 **스프레드시트 공유(뷰어 권한)** 에 추가해야 합니다.
+
+### 3) 실행 (권장: 1개 커맨드)
+
+아래 1개 커맨드로 **인스타그램(선행) → 리뷰 분석 → Teams 전송** 순서로 실행됩니다.
+
+```bash
+python main.py --source sheets
+```
+
+옵션 예시:
+
+```bash
+# 전체 리뷰(날짜 필터 없음). 인스타그램은 yesterday로 실행됨
+python main.py --source sheets --all
+
+# 오늘 리뷰만
+python main.py --source sheets --today-only
+
+# 특정 날짜 리뷰만 (인스타그램도 동일 date_arg로 실행)
+python main.py --source sheets --date 2026-03-14
+
+# AI 카피 생성 단계 생략
+python main.py --source sheets --no-copy
+```
+
+### 4) (선택) 인스타 IDF 코퍼스 부트스트랩
+
+IDF는 `data/instagram_idf_corpus_tokens.parquet`에 누적된 **인스타 게시물 토큰 문서 100%**로 학습합니다.
+
+초기 학습 곡선이 느릴 수 있으므로, 기존에 `data/instagram_tfidf_corpus.parquet`가 이미 쌓여있다면 아래 스크립트로 빠르게 부트스트랩할 수 있습니다.
+
+```bash
+python scripts/bootstrap_instagram_idf_corpus_from_existing.py
+# 기존 IDF 코퍼스를 지우고 재생성
+python scripts/bootstrap_instagram_idf_corpus_from_existing.py --rebuild
+```
+
+### 5) (선택) 인스타만 단독 실행
+
+`main.py`가 기본 실행이지만, 인스타만 따로 돌리고 싶으면:
+
+```bash
+python run_instagram_daily.py --date yesterday
+python run_instagram_daily.py --date today
+python run_instagram_daily.py --date 2026-03-14
+```
+
+### 6) 자주 겪는 이슈
+
+#### 6.1 Teams 전송이 안 됨
+- `.env`의 `TEAMS_WEBHOOK_URL`이 올바른지 확인하세요.
+
+#### 6.2 Instagram 환경변수 누락
+- `.env`에 `INSTAGRAM_ACCESS_TOKEN`, `INSTAGRAM_USER_ID`, `INSTAGRAM_TARGETS`가 없으면 인스타 단계가 실패(스킵)할 수 있습니다.\n
+  이 경우에도 리뷰 분석은 계속 진행되도록 되어 있습니다.
+
+#### 6.3 코퍼스가 커져서 느려짐
+- `.env`의 `INSTAGRAM_IDF_MAX_DOCS`, `REVIEWS_CORPUS_MAX_DOCS`로 상한을 조정하세요.\n
+  값이 작을수록 속도는 안정적이지만, 장기 희소성(IDF) 학습에 쓰는 과거 데이터는 줄어듭니다.
+
 ### 리뷰 분석 (main.py)
 
 ```bash
@@ -290,6 +420,16 @@ REVIEWS_CORPUS_MAX_DOCS=200000
 
 1. [Google Cloud Console](https://console.cloud.google.com/) → 서비스 계정 생성
 2. JSON 키 → `credentials/service_account.json`
+   - 예시 파일: `credentials/service_account.json.example`
+   - 시작용 복사:
+
+```bash
+# Windows (PowerShell)
+copy credentials\\service_account.json.example credentials\\service_account.json
+
+# Mac/Linux
+cp credentials/service_account.json.example credentials/service_account.json
+```
 3. 스프레드시트 공유에 서비스 계정 이메일 추가 (뷰어)
 4. `.env`에 `GOOGLE_SHEETS_URL` 설정
 
