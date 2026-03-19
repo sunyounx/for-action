@@ -55,9 +55,10 @@ copy-keyword-automation/
 
 *트리거:* 매일 11:00 KST (cron) / workflow_dispatch 수동
 
-|| 단계 || 작업 || 비고 ||
+| 단계 | 작업 | 비고 |
+| :-- | :-- | :-- |
 | 0 | checkout → Python 3.12 + deps → HF/embedding 캐시 → ffmpeg → credentials/.env 생성 | 준비 |
-| 1 | main.py --source sheets | Instagram 인사이트(선행) → 리뷰 분석 |
+| 1 | `python main.py --source sheets` | Instagram 인사이트(선행) → 리뷰 분석 |
 
 *흐름:* main 내부에서 Instagram(실패해도 리뷰 진행) → 리뷰 분석 → Teams 전송
 
@@ -65,11 +66,12 @@ copy-keyword-automation/
 
 ### 2. 리뷰 분석 파이프라인 (main.py)
 
-|| Phase || 내용 || 입·출력 ||
+| Phase | 내용 | 입·출력 |
+| :-- | :-- | :-- |
 | Phase 1: 데이터 로딩 | load_data | csv → sample.csv / sheets → Google Sheets API |
 | Phase 1.5: 날짜 필터링 | filter_by_date | 기본: 어제 → today_df, historical_df / --all → full_df |
 | Phase 2: 전처리 | preprocess | 특수문자·이모티콘 정리, 5자 미만 제거 |
-| Phase 3: NLP 분석 | 등장 빈도 → TF-IDF → 감정별 키워드 → 테마별 특별한 표현 → WordCloud | |
+| Phase 3: NLP 분석 | 등장 빈도 → TF-IDF → 감정별 키워드 → 테마별 특별한 표현 → WordCloud |  |
 | Phase 3.5a: 일간 특이 키워드 | daily_unusual_keywords | 역사 IDF 대비 → 오늘의 트렌드 키워드 |
 | Phase 3.5b: 의미적 신규 표현 | today_reviews → embedding_store.find_novel | ko-sroberta 벡터 비교 |
 | Phase 3.5c: AI 인상적 표현 | extract_special_expressions | Gemini |
@@ -82,7 +84,8 @@ copy-keyword-automation/
 
 ### 3. Instagram 일일 인사이트 (run_instagram_daily.py, main에서 선행 실행)
 
-|| 단계 || 작업 || 비고 ||
+| 단계 | 작업 | 비고 |
+| :-- | :-- | :-- |
 | 수집 | Instagram Graph API → Business Discovery → 당일 게시물 | INSTAGRAM_TARGETS 계정당 |
 | 텍스트 추출 | VIDEO: 전사(Gemini) + EasyOCR 자막 / IMAGE: EasyOCR | content_text per post |
 | 트렌드 키워드 | TF-IDF (인스타 누적 IDF) → max×IDF^1.5 상위 20개 | instagram_keywords |
@@ -103,19 +106,10 @@ copy-keyword-automation/
 
 ### 1) 사전 준비
 
-- **Python**: 3.12 권장
-- **ffmpeg**: 설치 권장 (영상/오디오 처리 시 필요)
-- **(Linux) 한글 폰트**: 워드클라우드 출력 시 필요할 수 있음 (`fonts-nanum`)
+- **Python**: 3.12 필수
+- **ffmpeg**: 설치 필수 (영상/오디오 처리 시 필요)
+- **(Linux) 한글 폰트**: 워드클라우드 출력 시 필요할 수 있음 (`fonts-nanum`) 필수
 
-가상환경(권장):
-
-```bash
-python -m venv .venv
-# Windows
-.venv\\Scripts\\activate
-# Mac/Linux
-source .venv/bin/activate
-```
 
 의존성 설치:
 
@@ -127,7 +121,7 @@ pip install -r requirements.txt
 
 #### 2.1 `.env` 생성
 
-프로젝트 루트에 `.env` 파일을 생성하고 아래 항목을 채웁니다.
+프로젝트 루트에 `.env` 파일을 생성하고 아래 항목을 채웁니다. (.env.example 참조)
 
 ```bash
 # --- Reviews (Google Sheets) ---
@@ -144,7 +138,7 @@ TEAMS_WEBHOOK_URL=
 # --- Instagram (Business Discovery) ---
 INSTAGRAM_ACCESS_TOKEN=
 INSTAGRAM_USER_ID=
-INSTAGRAM_TARGETS=account1,account2
+INSTAGRAM_TARGETS=account1,account2 # 수집하고 싶은 인스타그램 계정 ID
 # VIDEO 텍스트 모드: transcript | ocr | both | gemini
 INSTAGRAM_VIDEO_MODE=both
 
@@ -156,14 +150,7 @@ REVIEWS_CORPUS_MAX_DOCS=200000
 #### 2.2 Google Sheets 서비스 계정 키
 
 - `credentials/service_account.json` 파일이 필요합니다.
-- 예시 파일이 있으니 아래처럼 복사해서 시작하세요.
-
-```bash
-# Windows (PowerShell)
-copy credentials\\service_account.json.example credentials\\service_account.json
-
-# Mac/Linux
-cp credentials/service_account.json.example credentials/service_account.json
+- 예시 파일이 있으니복사해서 시작.
 ```
 
 - 해당 서비스 계정 이메일을 **스프레드시트 공유(뷰어 권한)** 에 추가해야 합니다.
@@ -220,11 +207,11 @@ python run_instagram_daily.py --date 2026-03-14
 - `.env`의 `TEAMS_WEBHOOK_URL`이 올바른지 확인하세요.
 
 #### 6.2 Instagram 환경변수 누락
-- `.env`에 `INSTAGRAM_ACCESS_TOKEN`, `INSTAGRAM_USER_ID`, `INSTAGRAM_TARGETS`가 없으면 인스타 단계가 실패(스킵)할 수 있습니다.\n
+- `.env`에 `INSTAGRAM_ACCESS_TOKEN`, `INSTAGRAM_USER_ID`, `INSTAGRAM_TARGETS`가 없으면 인스타 단계가 실패(스킵)할 수 있습니다.
   이 경우에도 리뷰 분석은 계속 진행되도록 되어 있습니다.
 
 #### 6.3 코퍼스가 커져서 느려짐
-- `.env`의 `INSTAGRAM_IDF_MAX_DOCS`, `REVIEWS_CORPUS_MAX_DOCS`로 상한을 조정하세요.\n
+- `.env`의 `INSTAGRAM_IDF_MAX_DOCS`, `REVIEWS_CORPUS_MAX_DOCS`로 상한을 조정하세요.
   값이 작을수록 속도는 안정적이지만, 장기 희소성(IDF) 학습에 쓰는 과거 데이터는 줄어듭니다.
 
 ### 리뷰 분석 (main.py)

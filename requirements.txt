@@ -4,12 +4,14 @@ google-auth
 pandas
 pyarrow
 python-dotenv
+numpy
 
 # NLP Analysis
 kiwipiepy
 scikit-learn
 wordcloud
 matplotlib
+tqdm
 
 # AI Copy Generation
 google-generativeai
