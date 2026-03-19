@@ -150,11 +150,11 @@ REVIEWS_CORPUS_MAX_DOCS=200000
 #### 2.2 Google Sheets 서비스 계정 키
 
 - `credentials/service_account.json` 파일이 필요합니다.
-- 예시 파일이 있으니복사해서 시작.
+- 예시 파일이 있으니 복사해서 시작.
 ```
 
 - 해당 서비스 계정 이메일을 **스프레드시트 공유(뷰어 권한)** 에 추가해야 합니다.
-
+```
 ### 3) 실행 (권장: 1개 커맨드)
 
 아래 1개 커맨드로 **인스타그램(선행) → 리뷰 분석 → Teams 전송** 순서로 실행됩니다.
@@ -207,12 +207,10 @@ python run_instagram_daily.py --date 2026-03-14
 - `.env`의 `TEAMS_WEBHOOK_URL`이 올바른지 확인하세요.
 
 #### 6.2 Instagram 환경변수 누락
-- `.env`에 `INSTAGRAM_ACCESS_TOKEN`, `INSTAGRAM_USER_ID`, `INSTAGRAM_TARGETS`가 없으면 인스타 단계가 실패(스킵)할 수 있습니다.
-  이 경우에도 리뷰 분석은 계속 진행되도록 되어 있습니다.
+- `.env`에 `INSTAGRAM_ACCESS_TOKEN`, `INSTAGRAM_USER_ID`, `INSTAGRAM_TARGETS`가 없으면 인스타 단계가 실패(스킵)할 수 있습니다. 이 경우에도 리뷰 분석은 계속 진행되도록 되어 있습니다.
 
 #### 6.3 코퍼스가 커져서 느려짐
-- `.env`의 `INSTAGRAM_IDF_MAX_DOCS`, `REVIEWS_CORPUS_MAX_DOCS`로 상한을 조정하세요.
-  값이 작을수록 속도는 안정적이지만, 장기 희소성(IDF) 학습에 쓰는 과거 데이터는 줄어듭니다.
+- `.env`의 `INSTAGRAM_IDF_MAX_DOCS`, `REVIEWS_CORPUS_MAX_DOCS`로 상한을 조정하세요. 값이 작을수록 속도는 안정적이지만, 희소성(IDF) 학습에 쓰는 과거 데이터는 줄어듭니다.
 
 ### 리뷰 분석 (main.py)
 
@@ -287,13 +285,6 @@ base64 -w 0 credentials/service_account.json
 [Convert]::ToBase64String([IO.File]::ReadAllBytes("credentials\service_account.json"))
 ```
 
-### Windows 작업 스케줄러
-
-```cmd
-schtasks /create /tn "KeywordAutomation" /tr "C:\path\to\run_daily.bat" /sc daily /st 11:00
-```
-
----
 
 ## Teams 전송 항목
 
