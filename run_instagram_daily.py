@@ -1,10 +1,14 @@
 """Instagram 일일 인사이트: 당일 게시물 수집 → 전부 인사이트 추출 → Gemini가 마케팅 가치 높은 순으로 베스트 N 선정 → Teams 전송."""
 import argparse
+import json
 import sys
 import time
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
-from src.config import INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_USER_ID, INSTAGRAM_TARGETS
+import pandas as pd
+
+from src.config import BASE_DIR, INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_USER_ID, INSTAGRAM_TARGETS
 from src.instagram_client import fetch_posts_by_date
 from src.instagram_insights import extract_insights_for_posts, pick_top_for_teams
 from src.notifier import send_instagram_daily_insights
@@ -72,7 +76,7 @@ def run_instagram_daily_for_date(date_arg: str, save_keywords: bool = False) -> 
     print(f"\n  {target_date} 올라온 게시물 {len(daily_df)}건")
     print("  인사이트 추출 중...")
     t0 = time.perf_counter()
-    keyword_top_n = None if save_keywords else 20  # None = 전체 키워드
+    keyword_top_n = None if save_keywords else 15  # None = 전체 키워드
     insights = extract_insights_for_posts(daily_df, keyword_top_n=keyword_top_n)
     t_insights = time.perf_counter() - t0
     has_keywords = insights.get("keywords") is not None and not insights.get("keywords").empty
@@ -81,12 +85,96 @@ def run_instagram_daily_for_date(date_arg: str, save_keywords: bool = False) -> 
     print(f"  [소요] extract_insights_for_posts: {t_insights:.1f}초")
 
     if save_keywords and insights.get("keywords") is not None and not insights["keywords"].empty:
-        from pathlib import Path
-
         kw_path = Path(__file__).parent / "data" / f"instagram_keywords_{target_date}.csv"
         kw_path.parent.mkdir(exist_ok=True)
         insights["keywords"].to_csv(kw_path, index=False, encoding="utf-8-sig")
         print(f"  전체 키워드 저장: {kw_path} ({len(insights['keywords'])}개)")
+
+    # 게시물별 추출 텍스트(content_text) 저장: 전사+OCR 품질 확인용
+    try:
+        content_text_by_media_id = insights.get("content_text_by_media_id") or {}
+        if content_text_by_media_id:
+            data_dir = BASE_DIR / "data"
+            data_dir.mkdir(exist_ok=True)
+            # 트렌드 표현이 어떤 게시물에서 검출됐는지 간단 매핑
+            verified_exprs = [
+                (e.get("expression") or "").strip()
+                for e in (insights.get("trend_expressions") or [])
+                if e.get("verified") and (e.get("expression") or "").strip()
+            ]
+
+            rows = []
+            for _, row in daily_df.iterrows():
+                media_id = str(row.get("media_id", "") or "").strip()
+                if not media_id:
+                    continue
+                txt = str(content_text_by_media_id.get(media_id, "") or "").strip()
+                matched = []
+                if txt and verified_exprs:
+                    for expr in verified_exprs:
+                        if expr in txt:
+                            matched.append(expr)
+                rows.append({
+                    "account": row.get("account", ""),
+                    "media_id": media_id,
+                    "timestamp": row.get("timestamp", ""),
+                    "media_type": row.get("media_type", ""),
+                    "like_count": int(row.get("like_count", 0) or 0),
+                    "comments_count": int(row.get("comments_count", 0) or 0),
+                    "permalink": row.get("permalink", ""),
+                    "caption": str(row.get("caption", "") or ""),
+                    "content_text": txt,
+                    "matched_trend_expressions": ", ".join(matched),
+                })
+
+            if rows:
+                df_out = pd.DataFrame(rows)
+                csv_path = data_dir / f"instagram_content_text_{target_date}.csv"
+                df_out.to_csv(csv_path, index=False, encoding="utf-8-sig")
+                print(f"  게시물별 content_text 저장: {csv_path.name} ({len(df_out)}건)")
+
+                txt_path = data_dir / f"instagram_content_text_{target_date}.txt"
+                with open(txt_path, "w", encoding="utf-8") as f:
+                    for r in rows:
+                        f.write("=" * 80 + "\n")
+                        f.write(f"@{r.get('account','')} | {r.get('media_type','')} | ♥{r.get('like_count',0)} 💬{r.get('comments_count',0)}\n")
+                        f.write(f"{r.get('permalink','')}\n")
+                        if r.get("matched_trend_expressions"):
+                            f.write(f"[matched] {r.get('matched_trend_expressions')}\n")
+                        f.write("\n[caption]\n")
+                        f.write((r.get("caption","") or "").strip() + "\n")
+                        f.write("\n[content_text]\n")
+                        f.write((r.get("content_text","") or "").strip() + "\n")
+                        f.write("\n")
+                print(f"  게시물별 content_text TXT 저장: {txt_path.name}")
+    except Exception as ex:
+        print(f"  [경고] 게시물별 content_text 저장 실패: {ex}")
+
+    # 트렌드 어구 검증 결과 저장 (원문 출처 확인 여부 + 스니펫)
+    trend_expressions = insights.get("trend_expressions") or []
+    if trend_expressions:
+        data_dir = BASE_DIR / "data"
+        data_dir.mkdir(exist_ok=True)
+        report_path = data_dir / f"instagram_trend_expressions_{target_date}.json"
+        payload = {
+            "date": str(target_date),
+            "scripted_texts_count": insights.get("scripted_texts_count", 0),
+            "expressions": [
+                {
+                    "expression": e.get("expression"),
+                    "reason": e.get("reason"),
+                    "verified": e.get("verified", False),
+                    "source_snippet": e.get("source_snippet"),
+                }
+                for e in trend_expressions
+            ],
+        }
+        try:
+            with open(report_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, ensure_ascii=False, indent=2)
+            print(f"  트렌드 어구 검증 결과 저장: {report_path.name}")
+        except Exception as ex:
+            print(f"  [경고] 트렌드 어구 결과 저장 실패: {ex}")
 
     t0 = time.perf_counter()
     selected = pick_top_for_teams(daily_df, insights)

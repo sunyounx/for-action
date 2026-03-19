@@ -100,7 +100,7 @@ def _download_media(url: str, save_path: Path) -> bool:
         return False
 
 
-def _flatten_media(media: dict, account: str) -> list[dict]:
+def _flatten_media(media: dict, account: str, download: bool = False) -> list[dict]:
     """미디어(카루셀 children 포함)를 평탄화하여 레코드 리스트로."""
     records = []
     media_id = media.get("id", "")
@@ -115,7 +115,7 @@ def _flatten_media(media: dict, account: str) -> list[dict]:
     media_url = media.get("media_url", "")
     thumbnail_url = media.get("thumbnail_url", "") or ""
 
-    # 메인 미디어 (이미 있으면 다운로드 스킵)
+    # 메인 미디어 (download=True일 때만 다운로드, 이미 있으면 스킵)
     local_path = ""
     if media_url:
         ext = _extract_extension(media_url)
@@ -123,7 +123,7 @@ def _flatten_media(media: dict, account: str) -> list[dict]:
         save_path = media_dir / f"{media_id}.{ext}"
         if save_path.exists():
             local_path = str(save_path.relative_to(DATA_DIR))
-        elif _download_media(media_url, save_path):
+        elif download and _download_media(media_url, save_path):
             local_path = str(save_path.relative_to(DATA_DIR))
 
     records.append({
@@ -143,7 +143,7 @@ def _flatten_media(media: dict, account: str) -> list[dict]:
         "is_carousel_child": False,
     })
 
-    # 카루셀 children
+    # 카루셀 children (download=True일 때만 다운로드)
     for child in media.get("children", {}).get("data", []):
         child_id = child.get("id", "")
         child_url = child.get("media_url", "")
@@ -154,7 +154,7 @@ def _flatten_media(media: dict, account: str) -> list[dict]:
             save_path = media_dir / f"{child_id}.{ext}"
             if save_path.exists():
                 child_local = str(save_path.relative_to(DATA_DIR))
-            elif _download_media(child_url, save_path):
+            elif download and _download_media(child_url, save_path):
                 child_local = str(save_path.relative_to(DATA_DIR))
 
         records.append({
@@ -177,7 +177,7 @@ def _flatten_media(media: dict, account: str) -> list[dict]:
     return records
 
 
-def fetch_all_targets(targets: list[str] = None, limit_per_account: int = 25) -> pd.DataFrame:
+def fetch_all_targets(targets: list[str] = None, limit_per_account: int = 25, download: bool = False) -> pd.DataFrame:
     """모든 대상 계정에서 미디어를 수집하여 DataFrame으로 반환."""
     targets = targets or INSTAGRAM_TARGETS
     if not targets:
@@ -193,7 +193,7 @@ def fetch_all_targets(targets: list[str] = None, limit_per_account: int = 25) ->
         try:
             media_list = fetch_business_discovery(target, limit=limit_per_account)
             for m in media_list:
-                all_records.extend(_flatten_media(m, target))
+                all_records.extend(_flatten_media(m, target, download=download))
             elapsed = time.perf_counter() - t0
             n_main = len([r for r in all_records if r["account"] == target and not r.get("is_carousel_child")])
             print(f"    -> {n_main}개 게시물 ({elapsed:.1f}초)")
@@ -257,7 +257,11 @@ def fetch_and_save(force_refresh: bool = True):
     return load_instagram_cache()
 
 
-def fetch_posts_by_date(target_date: date, limit_per_account: int = 5) -> tuple[pd.DataFrame, pd.DataFrame]:
+def fetch_posts_by_date(
+    target_date: date,
+    limit_per_account: int = 5,
+    download_media: bool | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """target_date에 올라온 게시물만 반환 (수집 시점이 아닌 게시일 기준).
 
     - 계정당 limit_per_account건 API로 가져옴 (기본 5)
@@ -269,7 +273,14 @@ def fetch_posts_by_date(target_date: date, limit_per_account: int = 5) -> tuple[
     Returns:
         (merged_df, daily_df) - daily_df는 like_count+comments_count 내림차순
     """
-    new_df = fetch_all_targets(limit_per_account=limit_per_account)
+    # 미디어 다운로드는 어제/오늘일 때만 수행 (기본)
+    if download_media is None:
+        kst = timezone(timedelta(hours=9))
+        today_kst = datetime.now(kst).date()
+        yesterday_kst = (datetime.now(kst) - timedelta(days=1)).date()
+        download_media = target_date in (today_kst, yesterday_kst)
+
+    new_df = fetch_all_targets(limit_per_account=limit_per_account, download=bool(download_media))
     if new_df.empty:
         return load_instagram_cache(), pd.DataFrame()
 

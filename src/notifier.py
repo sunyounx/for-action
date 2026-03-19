@@ -4,7 +4,7 @@ from datetime import datetime
 import pandas as pd
 import requests
 
-from src.config import TEAMS_WEBHOOK_URL
+from src.config import TEAMS_WEBHOOK_URL, TEAMS_WEBHOOK_URL_NOTIFY
 
 
 def _section(title, items, icon="▪"):
@@ -290,44 +290,20 @@ def send_instagram_daily_insights(posts_df, insights: dict, webhook_url=None, ti
             ],
         })
 
-    # 섹션 2: 주목할 만한 영상 (영상 링크 밑에 해당 영상 트렌드 키워드)
-    notable_df = posts_df if not posts_df.empty else pd.DataFrame()
-    keywords_per_post = insights.get("keywords_per_post") or {}
-    if isinstance(notable_df, pd.DataFrame) and not notable_df.empty:
-        for _, row in notable_df.iterrows():
-            account = row.get("account", "")
-            cap_raw = str(row.get("caption", ""))
-            caption = cap_raw[:50] + "..." if len(cap_raw) > 50 else cap_raw
-            permalink = row.get("permalink", "")
-            media_url = row.get("media_url", "") or ""
-            like_count = row.get("like_count", 0)
-            comments_count = row.get("comments_count", 0)
-            media_type = row.get("media_type", "")
-            reason = row.get("reason", "")
-            media_id = str(row.get("media_id", ""))
-
-            block_items = [
-                {"type": "TextBlock", "text": f"**@{account}**", "weight": "Bolder", "size": "Medium"},
-                {"type": "TextBlock", "text": caption, "wrap": True, "spacing": "Small", "isSubtle": True},
-                {"type": "TextBlock", "text": f"♥{like_count} 💬{comments_count} · {media_type}", "wrap": True, "spacing": "None", "size": "Small", "isSubtle": True},
-            ]
-            if media_type != "VIDEO" and media_url:
-                block_items.insert(2, {"type": "Image", "url": media_url, "size": "Medium", "spacing": "Small"})
-            if reason:
-                block_items.append({"type": "TextBlock", "text": f"**주목 이유:** {reason}", "wrap": True, "spacing": "Small"})
-            block_items.append({"type": "TextBlock", "text": f"[보기]({permalink})", "wrap": True, "size": "Small"})
-
-            # OCR+전사+프레임에서 추출한 발굴 키워드 (영상 링크 밑에 표시)
-            post_kws = keywords_per_post.get(media_id, [])
-            if post_kws:
-                block_items.append({"type": "TextBlock", "text": f"발굴 키워드: {', '.join(post_kws)}", "wrap": True, "spacing": "Small", "size": "Small", "color": "light"})
-
-            body.append({
-                "type": "Container",
-                "separator": True,
-                "spacing": "Medium",
-                "items": block_items,
-            })
+    # 섹션 1-2: 오늘의 트렌드 표현 (어구 단위)
+    trend_expressions = insights.get("trend_expressions") or []
+    if trend_expressions:
+        items = [
+            {"type": "TextBlock", "text": "📈 오늘의 트렌드 표현", "weight": "Bolder", "size": "Medium", "spacing": "Small"},
+        ]
+        for item in trend_expressions:
+            expr = item.get("expression", "")
+            reason = item.get("reason", "")
+            if expr:
+                items.append({"type": "TextBlock", "text": f"💎 {expr}", "wrap": True, "spacing": "Small"})
+                if reason:
+                    items.append({"type": "TextBlock", "text": reason, "wrap": True, "spacing": "None", "size": "Small", "isSubtle": True})
+        body.append({"type": "Container", "separator": True, "spacing": "Medium", "items": items})
 
     if len(body) <= 1:
         return False
@@ -392,6 +368,36 @@ def send_error_to_teams(error_message):
         pass
 
     return True
+
+
+def send_simple_notify(text: str, webhook_url: str | None = None) -> bool:
+    """짧은 텍스트 알림을 Teams로 전송합니다."""
+    url = (webhook_url or TEAMS_WEBHOOK_URL_NOTIFY or "").strip()
+    if not url:
+        return False
+
+    card = {
+        "type": "message",
+        "attachments": [
+            {
+                "contentType": "application/vnd.microsoft.card.adaptive",
+                "content": {
+                    "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                    "type": "AdaptiveCard",
+                    "version": "1.4",
+                    "body": [
+                        {"type": "TextBlock", "text": text, "wrap": True, "weight": "Bolder"},
+                    ],
+                },
+            }
+        ],
+    }
+
+    try:
+        r = requests.post(url, data=json.dumps(card), headers={"Content-Type": "application/json"}, timeout=20)
+        return r.status_code in (200, 202)
+    except Exception:
+        return False
 
 
 def send_to_teams(analysis_results, copies=None):

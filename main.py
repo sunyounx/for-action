@@ -15,7 +15,8 @@ from src.data_loader import load_data, filter_by_date, summarize
 from src.preprocessor import preprocess
 from src.analyzer import run_analysis, extract_review_phrases, daily_unusual_keywords
 from src.copy_generator import generate_copies, extract_special_expressions
-from src.notifier import send_to_teams, send_error_to_teams
+from src.config import TEAMS_WEBHOOK_URL_NOTIFY
+from src.notifier import send_to_teams, send_error_to_teams, send_simple_notify
 from src import embedding_store
 from src.tfidf_corpus import update_reviews_corpus
 
@@ -260,8 +261,17 @@ def main():
         # Phase 5: Teams 알림
         print()
         t0 = time.perf_counter()
-        send_to_teams(results, copies)
+        sent = send_to_teams(results, copies)
         print(f"  ⏱ Phase 5 (Teams): {time.perf_counter() - t0:.1f}초")
+        if sent:
+            if not (TEAMS_WEBHOOK_URL_NOTIFY or "").strip():
+                print("  [NOTIFY] TEAMS_WEBHOOK_URL_NOTIFY 미설정 - 건너뜀")
+            else:
+                try:
+                    ok = send_simple_notify("오늘의 키워드 & 카피 인사이트가 도착했습니다!")
+                    print("  [NOTIFY] 전송 완료" if ok else "  [NOTIFY] 전송 실패 (URL 또는 HTTP 확인)")
+                except Exception as e:
+                    print(f"  [NOTIFY] 오류: {e}")
 
         # 신규 표현 TOP 10만 저장 (11+는 내일 재등장 가능)
         if novel_expressions:

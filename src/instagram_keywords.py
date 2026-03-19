@@ -149,11 +149,11 @@ def compute_tfidf_keywords(
     idf = vectorizer.idf_
 
     # 트렌드 키워드: 많이 등장한 게 아니라 희소·특이한 키워드 우선
-    # max(TF-IDF) * IDF^1.5 → 적은 문서에 등장한 키워드에 가중치
+    # max(TF-IDF) * IDF^4 → 적은 문서에 등장한 키워드에 가중치
     max_per_col = X.max(axis=0)
     tfidf_max = max_per_col.toarray().ravel() if hasattr(max_per_col, "toarray") else np.asarray(max_per_col).ravel()
     idf_arr = np.asarray(idf).ravel()
-    scores = (tfidf_max * (idf_arr ** 1.5)).astype(float)
+    scores = (tfidf_max * (idf_arr ** 4)).astype(float)
     idx = np.argsort(-scores)[:top_n] if top_n is not None else np.argsort(-scores)
 
     # 키워드별 engagement: 해당 키워드가 등장한 게시물들의 like/comment 합

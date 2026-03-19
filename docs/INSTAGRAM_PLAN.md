@@ -135,3 +135,36 @@ INSTAGRAM_TARGETS=competitor1,competitor2,influencer1
 - `media_url`는 1시간 내 만료. 수집 직후 이미지 저장 필수.
 - Rate limit: Graph API 일반 제한 적용. 대상 계정 수·요청 빈도 조절 필요.
 - App Review: `instagram_basic` 등 일부 권한은 앱 검수 필요할 수 있음.
+
+---
+## TEAMS_NOTIFYT (TEAMS_WEBHOOK_URL_NOTIFY) 미전송 체크
+
+`TEAMS_WEBHOOK_URL_NOTIFY`로 가는 “짧은 알림”은 `main.py`에서 **리뷰 리포트(TEAMS_WEBHOOK_URL) 전송 성공** 이후에만 호출됩니다.
+
+### 1) 호출 자체가 되는지 확인
+- `main.py`에서 `send_to_teams()`가 `True`를 반환해야 `send_simple_notify()`가 실행됩니다.
+- Phase 5(Teams 전송) 실패/스킵이면 NOTIFYT는 호출되지 않습니다.
+
+### 2) `.env` 파싱 깨짐(가장 흔한 원인)
+- `.env`에서 키 이름 뒤/앞에 **공백이 들어가면** `python-dotenv`가 값을 읽지 못할 수 있습니다.
+- 반드시 `KEY=value` 형태로 고정하고, `KEY = value`처럼 키에 공백을 넣지 마세요.
+
+예시(권장):
+```env
+TEAMS_WEBHOOK_URL_NOTIFY=https://...
+```
+
+예시(문제 가능):
+```env
+TEAMS_WEBHOOK_URL_NOTIFY = https://...
+```
+
+### 3) Power Automate Flow에서 기대하는 payload 형식 불일치
+- 현재 `send_simple_notify()`는 AdaptiveCard JSON을 AdaptiveCard 스키마로 보내서(요청 본문 JSON), Flow가 다른 스키마를 기대하면 4xx/5xx로 실패할 수 있습니다.
+- 해결 방향:
+  - Flow에서 AdaptiveCard payload를 받도록 구성
+  - 또는 필요 시 `send_simple_notify()`에 “단순 텍스트 payload 모드” 옵션을 추가
+
+### 4) Power Automate 실행 로그 확인
+- 아래 실행(run)에서 HTTP 응답/바디를 확인해 실제 거절 사유를 찾을 수 있습니다.
+- 링크: https://make.powerautomate.com/environments/Default-2a636433-b760-4cff-9c21-5f3123e95910/flows/95921edc-2418-4e09-95df-e91e99ae4c9f/runs/08584276948444080160985976009CU26

@@ -73,6 +73,24 @@ NOTABLE_POSTS_PROMPT = """올더뮤 뮤신(일반식품) 퍼포먼스 마케터 
 ---
 """
 
+TREND_EXPRESSIONS_PROMPT = """아래는 인스타그램 게시물에서 추출한 텍스트(캡션·전사·OCR)입니다.
+이 중에서 **트렌드적인 어구**(지금 인스타에서 많이 쓰이거나 트렌드로 부상할 만한 문장 또는 구)를 최대 {top_n}개 골라주세요.
+인상적인 표현보다 **트렌드·유행에 맞는 표현**에 집중해 주세요.
+
+선정 기준 예:
+- 해시태그/캡션에서 자주 보이는 패턴, 짧은 슬로건·멘트
+- 제품·카테고리 트렌드와 맞는 어구
+
+출력 형식 (반드시 이 형식을 지켜주세요):
+1. 표현 | 선정이유
+2. 표현 | 선정이유
+...
+
+---
+텍스트 목록:
+{text_block}
+"""
+
 
 def _call_gemini(contents, label="Gemini"):
     for attempt in range(3):
@@ -106,9 +124,38 @@ def extract_audio_from_video(video_path: Path) -> Path | None:
         return None
 
 
+def _wait_gemini_file_active(uploaded, timeout_s: int = 60, poll_s: float = 2.0) -> bool:
+    """업로드한 파일이 ACTIVE 상태가 될 때까지 대기합니다.
+
+    google.generativeai upload_file 직후에는 파일이 PROCESSING 상태일 수 있어,
+    바로 사용하면 'File is not in an ACTIVE state' 오류가 날 수 있습니다.
+    """
+    try:
+        name = getattr(uploaded, "name", None)
+        if not name:
+            return True
+        deadline = time.time() + timeout_s
+        while time.time() < deadline:
+            try:
+                f = genai.get_file(name)
+                state = getattr(getattr(f, "state", None), "name", None) or str(getattr(f, "state", "") or "")
+                if "ACTIVE" in state:
+                    return True
+                if "FAILED" in state:
+                    return False
+            except Exception:
+                # get_file이 일시적으로 실패해도 계속 폴링
+                pass
+            time.sleep(poll_s)
+        return False
+    except Exception:
+        return True
+
+
 def get_audio_transcript(audio_path: Path) -> str | None:
     try:
         uploaded = genai.upload_file(str(audio_path), mime_type="audio/mpeg")
+        _wait_gemini_file_active(uploaded, timeout_s=60, poll_s=2.0)
         return _call_gemini([uploaded, TRANSCRIPT_PROMPT], label="Gemini Audio 전사")
     except Exception as e:
         print(f"  [Gemini Audio 전사] 오류: {e}")
@@ -124,6 +171,7 @@ def extract_video_text_via_gemini(video_path: Path) -> str | None:
     mime_type = mime_map.get(suffix, "video/mp4")
     try:
         uploaded = genai.upload_file(str(video_path), mime_type=mime_type)
+        _wait_gemini_file_active(uploaded, timeout_s=120, poll_s=3.0)
         return _call_gemini([uploaded, VIDEO_TEXT_PROMPT], label="Gemini Video 전사+OCR")
     except Exception as e:
         print(f"  [Gemini Video] 오류: {e}")
@@ -239,11 +287,71 @@ def pick_notable_posts(posts_df: pd.DataFrame, top_n: int = 5) -> pd.DataFrame:
     return pd.DataFrame(matched)
 
 
-def build_insights(posts_df: pd.DataFrame, keyword_top_n: int | None = 20) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """TF-IDF 키워드 + 주목할 만한 영상 생성.
+def extract_trend_expressions(reviews: list[str], top_n: int = 10) -> list[dict]:
+    """인스타 게시물 텍스트에서 트렌드적인 어구를 Gemini로 추출 (리뷰 표현 추출과 동일 형식)."""
+    if not reviews:
+        return []
+    text_block = "\n".join(f"- {str(r)[:500]}" for r in reviews[:80])
+    prompt = TREND_EXPRESSIONS_PROMPT.format(top_n=top_n, text_block=text_block)
+    text = _call_gemini(prompt, label="트렌드 어구 추출")
+    if not text:
+        return []
+    results = []
+    for line in text.strip().split("\n"):
+        line = line.strip()
+        if not line or not line[0].isdigit():
+            continue
+        line = line.lstrip("0123456789.)")
+        parts = line.split("|", 1)
+        expr = parts[0].strip().strip('"').strip("'")
+        reason = parts[1].strip() if len(parts) > 1 else ""
+        if expr:
+            results.append({"expression": expr, "reason": reason})
+    return results[:top_n]
+
+
+def verify_trend_expressions_against_texts(
+    expressions: list[dict],
+    scripted_texts: list[str],
+    snippet_chars: int = 80,
+) -> list[dict]:
+    """각 표현이 실제 수집 텍스트에 등장하는지 검증하고, 출처 스니펫을 붙인다."""
+    if not scripted_texts:
+        return [{**e, "verified": False, "source_snippet": None} for e in expressions]
+    enriched = []
+    for item in expressions:
+        expr = (item.get("expression") or "").strip()
+        if not expr:
+            enriched.append({**item, "verified": False, "source_snippet": None})
+            continue
+        source_snippet = None
+        verified = False
+        expr_norm = " ".join(expr.split())
+        for text in scripted_texts:
+            t = str(text).strip()
+            if not t:
+                continue
+            if expr in t or expr_norm in t:
+                verified = True
+                idx = t.find(expr) if expr in t else t.find(expr_norm)
+                start = max(0, idx - snippet_chars)
+                end = min(len(t), idx + len(expr) + snippet_chars)
+                source_snippet = t[start:end].strip()
+                if start > 0:
+                    source_snippet = "…" + source_snippet
+                if end < len(t):
+                    source_snippet = source_snippet + "…"
+                break
+        enriched.append({**item, "verified": verified, "source_snippet": source_snippet})
+    return enriched
+
+
+def build_insights(posts_df: pd.DataFrame, keyword_top_n: int | None = 15) -> tuple:
+    """TF-IDF 키워드 + 주목할 만한 영상 + 트렌드 어구 생성.
+    트렌드 어구는 수집 텍스트 대조로 verified/source_snippet이 붙음.
 
     Returns:
-        (keywords_df, notable_df)
+        (keywords_df, notable_df, keywords_per_post, trend_expressions, scripted_texts_count, content_text_by_media_id)
     """
     if posts_df.empty:
         return pd.DataFrame(), pd.DataFrame(), {}
@@ -256,7 +364,17 @@ def build_insights(posts_df: pd.DataFrame, keyword_top_n: int | None = 20) -> tu
     has_content = df_with_content["content_text"].str.len().fillna(0) > 0
     if not has_content.any():
         print("  [경고] 추출된 텍스트 없음.")
-        return pd.DataFrame(), pd.DataFrame(), {}
+        return pd.DataFrame(), pd.DataFrame(), {}, [], 0, {}
+
+    content_text_by_media_id: dict[str, str] = {}
+    if "media_id" in df_with_content.columns:
+        for _, r in df_with_content.iterrows():
+            mid = str(r.get("media_id", "") or "").strip()
+            if not mid:
+                continue
+            txt = str(r.get("content_text", "") or "").strip()
+            if txt:
+                content_text_by_media_id[mid] = txt
 
     # IDF Corpus 업데이트: 인스타 게시물별 토큰을 Parquet에 누적 (media_id dedupe)
     try:
@@ -276,21 +394,53 @@ def build_insights(posts_df: pd.DataFrame, keyword_top_n: int | None = 20) -> tu
     print(f"  [소요] TF-IDF: {t_tfidf:.1f}초")
 
     t0 = time.perf_counter()
-    print("  [3/3] 주목할 만한 영상 선정 중...")
+    print("  [3/4] 주목할 만한 영상 선정 중...")
     notable_df = pick_notable_posts(df_with_content, top_n=5)
     t_notable = time.perf_counter() - t0
     if not notable_df.empty:
         print(f"  주목 영상 {len(notable_df)}건")
     print(f"  [소요] 주목 영상 선정(Gemini): {t_notable:.1f}초")
 
-    return keywords_df, notable_df, keywords_per_post
+    t0 = time.perf_counter()
+    print("  [4/4] 트렌드 어구 추출 중...")
+    scripted_texts = (
+        df_with_content["content_text"]
+        .dropna()
+        .replace("", pd.NA)
+        .dropna()
+        .astype(str)
+        .tolist()
+    )
+    trend_expressions = extract_trend_expressions(scripted_texts, top_n=10) if scripted_texts else []
+    trend_expressions = verify_trend_expressions_against_texts(trend_expressions, scripted_texts)
+    n_verified = sum(1 for e in trend_expressions if e.get("verified"))
+    print(f"  트렌드 어구 {len(trend_expressions)}개 (원문 출처 확인: {n_verified}개)")
+    print(f"  [소요] 트렌드 어구: {time.perf_counter() - t0:.1f}초")
+
+    return keywords_df, notable_df, keywords_per_post, trend_expressions, len(scripted_texts), content_text_by_media_id
 
 
 # 하위 호환: 기존 run_instagram_daily에서 사용
-def extract_insights_for_posts(posts_df: pd.DataFrame, keyword_top_n: int | None = 20) -> dict:
-    """신규: keywords_df + notable_df + keywords_per_post 반환."""
-    keywords_df, notable_df, keywords_per_post = build_insights(posts_df, keyword_top_n=keyword_top_n)
-    return {"keywords": keywords_df, "notable": notable_df, "keywords_per_post": keywords_per_post}
+def extract_insights_for_posts(posts_df: pd.DataFrame, keyword_top_n: int | None = 15) -> dict:
+    """신규: keywords_df + notable_df + keywords_per_post + trend_expressions + scripted_texts_count + content_text_by_media_id 반환."""
+    (
+        keywords_df,
+        notable_df,
+        keywords_per_post,
+        trend_expressions,
+        scripted_texts_count,
+        content_text_by_media_id,
+    ) = build_insights(
+        posts_df, keyword_top_n=keyword_top_n
+    )
+    return {
+        "keywords": keywords_df,
+        "notable": notable_df,
+        "keywords_per_post": keywords_per_post,
+        "trend_expressions": trend_expressions,
+        "scripted_texts_count": scripted_texts_count,
+        "content_text_by_media_id": content_text_by_media_id,
+    }
 
 
 def pick_top_for_teams(

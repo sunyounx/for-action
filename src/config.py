@@ -10,6 +10,7 @@ GOOGLE_SHEETS_WORKSHEET = os.getenv("GOOGLE_SHEETS_WORKSHEET", "")
 GOOGLE_CREDENTIALS_PATH = os.getenv("GOOGLE_CREDENTIALS_PATH", "credentials/service_account.json")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 TEAMS_WEBHOOK_URL = os.getenv("TEAMS_WEBHOOK_URL", "")
+TEAMS_WEBHOOK_URL_NOTIFY = os.getenv("TEAMS_WEBHOOK_URL_NOTIFY", "").strip()
 
 # FFmpeg (pydub용, PATH에 없을 때)
 FFMPEG_PATH = os.getenv("FFMPEG_PATH", "").strip()
