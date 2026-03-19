@@ -19,6 +19,8 @@ from src.notifier import send_to_teams, send_error_to_teams
 from src import embedding_store
 from src.tfidf_corpus import update_reviews_corpus
 
+from run_instagram_daily import run_instagram_daily_for_date
+
 
 def parse_args():
     parser = argparse.ArgumentParser(description="키워드 & 카피 인사이트 자동화")
@@ -85,6 +87,26 @@ def main():
 
     total_start = time.perf_counter()
     try:
+        # Instagram 일일 인사이트를 먼저 실행 (단일 실행 파일 목표)
+        # - workflow/배치에서 main.py만 호출하도록 하므로 여기서 항상 실행합니다.
+        if args.all:
+            insta_date_arg = "yesterday"
+        elif args.today_only:
+            insta_date_arg = "today"
+        elif args.date:
+            insta_date_arg = args.date
+        elif args.yesterday:
+            insta_date_arg = "yesterday"
+        else:
+            insta_date_arg = "yesterday"
+
+        print("\n[ Instagram ] 선행 실행")
+        try:
+            run_instagram_daily_for_date(insta_date_arg, save_keywords=False)
+        except Exception as e:
+            # Instagram이 실패해도 리뷰 파이프라인은 계속 진행
+            print(f"  [Instagram] 스킵/실패: {str(e).split(chr(10))[0][:160]}")
+
         # Phase 1: 데이터 로딩
         print("\n[ Phase 1 ] 데이터 로딩")
         print("-" * 40)

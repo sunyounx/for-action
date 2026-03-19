@@ -21,6 +21,18 @@ INSTAGRAM_TARGETS = [t.strip() for t in os.getenv("INSTAGRAM_TARGETS", "").split
 # VIDEO 텍스트: transcript | ocr | both(둘 다) | gemini(1회 API 전사+OCR, 가장 빠름)
 INSTAGRAM_VIDEO_MODE = (os.getenv("INSTAGRAM_VIDEO_MODE", "both") or "both").strip().lower()
 
+# Corpus max docs (cutoff oldest by collected_at)
+def _env_int(name: str, default: int) -> int:
+    try:
+        v = str(os.getenv(name, "")).strip()
+        return int(v) if v else default
+    except Exception:
+        return default
+
+
+INSTAGRAM_IDF_MAX_DOCS = _env_int("INSTAGRAM_IDF_MAX_DOCS", 200_000)
+REVIEWS_CORPUS_MAX_DOCS = _env_int("REVIEWS_CORPUS_MAX_DOCS", 200_000)
+
 SAMPLE_CSV_PATH = BASE_DIR / "sample.csv"
 
 REQUIRED_COLUMNS = [

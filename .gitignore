@@ -29,6 +29,7 @@ output/
 
 # Embedding data (phrase vectors, shown expressions)
 data/
+corpus_data/
 
 # Log files
 *.log

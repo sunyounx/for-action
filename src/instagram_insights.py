@@ -258,14 +258,14 @@ def build_insights(posts_df: pd.DataFrame, keyword_top_n: int | None = 20) -> tu
         print("  [경고] 추출된 텍스트 없음.")
         return pd.DataFrame(), pd.DataFrame(), {}
 
-    # Corpus 업데이트: 인스타 게시물별 토큰 전체를 Parquet에 누적
+    # IDF Corpus 업데이트: 인스타 게시물별 토큰을 Parquet에 누적 (media_id dedupe)
     try:
-        from src.tfidf_corpus import update_instagram_corpus
+        from src.tfidf_corpus import update_instagram_idf_corpus
 
-        corpus_path = update_instagram_corpus(df_with_content)
-        print(f"  [Corpus] 업데이트: {corpus_path.name}")
+        corpus_path = update_instagram_idf_corpus(df_with_content)
+        print(f"  [IDF Corpus] 업데이트: {corpus_path.name}")
     except Exception as e:
-        print(f"  [Corpus] 업데이트 실패: {str(e).split(chr(10))[0][:120]}")
+        print(f"  [IDF Corpus] 업데이트 실패: {str(e).split(chr(10))[0][:120]}")
 
     t0 = time.perf_counter()
     print("  [2/3] TF-IDF 키워드 계산 중...")

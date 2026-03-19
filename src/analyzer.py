@@ -476,58 +476,131 @@ def daily_unusual_keywords(today_df, historical_df, top_n=10):
     """
     import math
 
-    hist_doc_keywords = []
-    for content in historical_df["content"].dropna():
-        kws = extract_keywords_cached(str(content))
-        hist_doc_keywords.append(set(kws))
+    # 트렌드 감도를 높이기 위해 IDF를 거듭제곱으로 강화합니다.
+    # (요청값: power=4.0)
+    IDF_POWER = 4.0
 
-    n_hist = len(hist_doc_keywords)
-    if n_hist == 0:
-        return pd.DataFrame()
-
-    doc_freq = Counter()
-    for doc_kws in hist_doc_keywords:
-        for kw in doc_kws:
-            doc_freq[kw] += 1
-
-    idf = {}
-    for kw, df_count in doc_freq.items():
-        idf[kw] = math.log(n_hist / df_count) + 1
-
-    max_idf = math.log(n_hist + 1) + 1
-
-    today_keywords = []
-    for content in today_df["content"].dropna():
-        today_keywords.extend(extract_keywords_cached(str(content)))
-
+    # 오늘에서 추출되는 키워드만 대상으로 doc_freq를 계산(성능 최적화)
+    today_keywords: list[str] = []
+    if today_df is not None and not today_df.empty and "content" in today_df.columns:
+        for content in today_df["content"].dropna():
+            today_keywords.extend(extract_keywords_cached(str(content)))
     _save_keyword_cache()
 
     today_tf = Counter(today_keywords)
-    n_today = max(len(today_df), 1)
+    if not today_tf:
+        return pd.DataFrame()
 
-    scores = []
-    for kw, count in today_tf.items():
-        if kw in GENERIC_KEYWORDS:
-            continue
-        tf_norm = count / n_today
-        kw_idf = idf.get(kw, max_idf)
-        score = tf_norm * kw_idf
-        scores.append({
-            "keyword": kw,
-            "score": round(score, 4),
-            "today_count": count,
-            "idf": round(kw_idf, 2),
-        })
+    # 오늘 리뷰 토큰이 이미 corpus에 append된 상태일 수 있으므로,
+    # IDF 계산에서는 "오늘 리뷰에 해당하는 doc_id"를 제외합니다.
+    exclude_doc_ids: set[str] = set()
+    if today_df is not None and not today_df.empty:
+        for col in ("review_id", "id"):
+            if col in today_df.columns:
+                vals = today_df[col].dropna().astype(str).map(str.strip)
+                exclude_doc_ids.update(v for v in vals.tolist() if v)
 
-    scores.sort(key=lambda x: x["score"], reverse=True)
-    result_df = pd.DataFrame(scores[:top_n])
+    # 누적 corpus 기반 IDF 계산
+    try:
+        from src.tfidf_corpus import REVIEWS_CORPUS_PATH
+
+        if not REVIEWS_CORPUS_PATH.exists():
+            raise FileNotFoundError(str(REVIEWS_CORPUS_PATH))
+
+        corpus_df = pd.read_parquet(REVIEWS_CORPUS_PATH)
+        if corpus_df.empty or "doc_id" not in corpus_df.columns or "tokens" not in corpus_df.columns:
+            raise ValueError("reviews corpus parquet 스키마 불일치")
+
+        corpus_df["doc_id"] = corpus_df["doc_id"].astype(str).map(str.strip)
+        if exclude_doc_ids:
+            corpus_df = corpus_df[~corpus_df["doc_id"].isin(exclude_doc_ids)]
+
+        n_hist = len(corpus_df)
+        if n_hist == 0:
+            return pd.DataFrame()
+
+        target_kws = set(today_tf.keys())
+        doc_freq = Counter()
+        for toks in corpus_df["tokens"].dropna().astype(str).tolist():
+            # tokens 컬럼은 " "로 join된 형태
+            doc_tokens = set(toks.split())
+            # corpus 전체를 세지 않고 오늘 키워드 집합만 교집합
+            for kw in doc_tokens.intersection(target_kws):
+                doc_freq[kw] += 1
+
+        max_idf_base = math.log(n_hist + 1) + 1
+
+        n_today = max(len(today_df), 1) if today_df is not None else 1
+        scores = []
+        for kw, count in today_tf.items():
+            if kw in GENERIC_KEYWORDS:
+                continue
+            tf_norm = count / n_today
+            df_count = doc_freq.get(kw, 0)
+            kw_idf_base = math.log(n_hist / df_count) + 1 if df_count else max_idf_base
+            kw_multiplier = kw_idf_base ** IDF_POWER
+            score = tf_norm * kw_multiplier
+            scores.append(
+                {
+                    "keyword": kw,
+                    "score": round(score, 4),
+                    "today_count": count,
+                    # Team 표시용: 강화된 multiplier 값
+                    "idf": round(kw_multiplier, 2),
+                }
+            )
+
+        scores.sort(key=lambda x: x["score"], reverse=True)
+        result_df = pd.DataFrame(scores[:top_n])
+
+    except Exception:
+        # corpus가 없거나 파싱이 실패하면, 기존 historical_df 기반 로직으로 폴백
+        hist_doc_keywords = []
+        for content in historical_df["content"].dropna():
+            kws = extract_keywords_cached(str(content))
+            hist_doc_keywords.append(set(kws))
+
+        n_hist = len(hist_doc_keywords)
+        if n_hist == 0:
+            return pd.DataFrame()
+
+        doc_freq = Counter()
+        for doc_kws in hist_doc_keywords:
+            for kw in doc_kws:
+                doc_freq[kw] += 1
+
+        max_idf_base = math.log(n_hist + 1) + 1
+
+        scores = []
+        n_today = max(len(today_df), 1) if today_df is not None else 1
+        for kw, count in today_tf.items():
+            if kw in GENERIC_KEYWORDS:
+                continue
+            tf_norm = count / n_today
+            df_count = doc_freq.get(kw, 0)
+            kw_idf_base = math.log(n_hist / df_count) + 1 if df_count else max_idf_base
+            kw_multiplier = kw_idf_base ** IDF_POWER
+            score = tf_norm * kw_multiplier
+            scores.append(
+                {
+                    "keyword": kw,
+                    "score": round(score, 4),
+                    "today_count": count,
+                    "idf": round(kw_multiplier, 2),
+                }
+            )
+
+        scores.sort(key=lambda x: x["score"], reverse=True)
+        result_df = pd.DataFrame(scores[:top_n])
 
     if not result_df.empty:
         print(f"\n[ 일간 특이 키워드 TOP {top_n} ]")
         for _, row in result_df.iterrows():
             bar = "█" * int(row["score"] * 20)
-            print(f"  {row['keyword']:10s} score={row['score']:.3f} "
-                  f"(오늘 {row['today_count']}회, IDF={row['idf']}) {bar}")
+            print(
+                f"  {row['keyword']:10s} score={row['score']:.3f} "
+                f"(오늘 {row['today_count']}회, IDF={row['idf']}) {bar}"
+            )
 
     return result_df
 

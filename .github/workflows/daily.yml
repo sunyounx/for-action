@@ -56,9 +56,5 @@ jobs:
           INSTAGRAM_TARGETS=${{ secrets.INSTAGRAM_TARGETS }}
           EOF
 
-      - name: Run Instagram daily
-        run: python run_instagram_daily.py --date yesterday
-        continue-on-error: true
-
       - name: Run analysis
         run: python main.py --source sheets

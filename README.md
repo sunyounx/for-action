@@ -21,7 +21,7 @@
 ```
 copy-keyword-automation/
 ├── main.py                    # 리뷰 분석 파이프라인 (CLI)
-├── run_instagram_daily.py     # Instagram 일일 인사이트 (별도 실행)
+├── run_instagram_daily.py     # Instagram 일일 인사이트 (main.py 선행 실행)
 ├── run_daily.bat              # Windows 작업 스케줄러용 배치
 ├── .github/workflows/
 │   └── daily.yml              # GitHub Actions (매일 KST 11:00)
@@ -57,12 +57,9 @@ copy-keyword-automation/
 
 || 단계 || 작업 || 비고 ||
 | 0 | checkout → Python 3.12 + deps → HF/embedding 캐시 → ffmpeg → credentials/.env 생성 | 준비 |
-| 1 | run_instagram_daily.py --date yesterday | Instagram 일일 인사이트 (continue-on-error) |
-| 1-1 | fetch_posts_by_date → extract_insights_for_posts → pick_top_for_teams → send_instagram_daily_insights | |
-| 2 | main.py --source sheets | 리뷰 분석 |
-| 2-1 | load_data → preprocess → run_analysis → generate_copies → send_to_teams | |
+| 1 | main.py --source sheets | Instagram 인사이트(선행) → 리뷰 분석 |
 
-*흐름:* 1단계 Instagram (실패해도 2단계 진행) → 2단계 리뷰 분석 → Teams 전송
+*흐름:* main 내부에서 Instagram(실패해도 리뷰 진행) → 리뷰 분석 → Teams 전송
 
 ---
 
@@ -83,18 +80,18 @@ copy-keyword-automation/
 
 ---
 
-### 3. Instagram 일일 인사이트 (run_instagram_daily.py)
+### 3. Instagram 일일 인사이트 (run_instagram_daily.py, main에서 선행 실행)
 
 || 단계 || 작업 || 비고 ||
 | 수집 | Instagram Graph API → Business Discovery → 당일 게시물 | INSTAGRAM_TARGETS 계정당 |
 | 텍스트 추출 | VIDEO: 전사(Gemini) + EasyOCR 자막 / IMAGE: EasyOCR | content_text per post |
-| 트렌드 키워드 | TF-IDF (리뷰 corpus IDF) → max×IDF^1.5 상위 20개 | instagram_keywords |
+| 트렌드 키워드 | TF-IDF (인스타 누적 IDF) → max×IDF^1.5 상위 20개 | instagram_keywords |
 | 주목 영상 | Gemini가 마케팅 가치 기준 3~5개 선정 | pick_notable_posts |
 | 전송 | send_instagram_daily_insights | Teams: 2열 FactSet 키워드 + 영상별 트렌드 키워드 |
 
 *흐름:* 수집 → 텍스트 추출 → TF-IDF 키워드 → 주목 영상 선정 → Teams 전송
 
-**IDF corpus:** 리뷰 캐시(`data/reviews_cache.parquet`) 또는 `sample.csv` (10건 이상 시 사용)
+**IDF corpus:** `data/instagram_idf_corpus_tokens.parquet` (인스타 게시물 누적 코퍼스 100%)
 
 ---
 
@@ -107,6 +104,7 @@ copy-keyword-automation/
 .venv/Scripts/activate        # Windows
 source .venv/bin/activate      # Mac/Linux
 
+# main.py 실행 시 Instagram 일일 인사이트도 함께 실행됩니다.
 # 기본: 어제 리뷰 (Sheets)
 python main.py --source sheets
 
@@ -126,7 +124,7 @@ python main.py --no-copy
 python main.py --source sheets --init-embeddings
 ```
 
-### Instagram 일일 인사이트
+### Instagram 일일 인사이트 (개별 실행: 선택)
 
 ```bash
 # 어제 기준 (기본)
@@ -196,7 +194,7 @@ schtasks /create /tn "KeywordAutomation" /tr "C:\path\to\run_daily.bat" /sc dail
 
 | 섹션 | 출처 |
 |------|------|
-| 트렌드 키워드 | instagram_keywords (리뷰 IDF 기반 TF-IDF, 2열 FactSet) |
+| 트렌드 키워드 | instagram_keywords (미용과_패션.csv `발화` 기반 IDF, 2열 FactSet) |
 | 주목할 만한 영상 | pick_notable_posts (Gemini 선정) + permalink |
 | 영상별 트렌드 키워드 | 해당 영상 OCR/전사에서 추출한 상위 5개 키워드 (permalink 밑) |
 
@@ -208,12 +206,34 @@ TF-IDF의 **IDF(희소성)** 를 강화하기 위해, 매일 파싱된 **전체 
 
 | 파일 | 내용 | 갱신 시점 |
 |------|------|----------|
-| `data/instagram_tfidf_corpus.parquet` | 인스타 게시물 1건 = 문서 1건 (`doc_id=media_id`, `tokens`) | `run_instagram_daily.py` 실행 시 (텍스트 추출 후) |
+| `data/instagram_idf_corpus_tokens.parquet` | 인스타 게시물 1건 = 문서 1건 (`doc_id=media_id`, `tokens_doc`) | `main.py`(인스타 선행 단계) 실행 시 누적 |
+| `data/instagram_tfidf_corpus.parquet` | (선택) 인스타 게시물 1건 = 문서 1건 (`doc_id=media_id`, `tokens`) | (현재 미사용) |
 | `data/reviews_tfidf_corpus.parquet` | 리뷰 1건 = 문서 1건 (`doc_id=review_id` 우선, `tokens`) | `main.py` 실행 시 (날짜 필터된 df 기준) |
 
 - **Teams 전송**: 상위 키워드만 표시하지만, **Corpus는 전체 토큰**을 누적합니다.
 - **노이즈 관리**: 인스타 쪽은 OCR/전사 노이즈가 누적될 수 있어 `data/instagram_keyword_exclude.txt`를 수시로 조정하세요.
 - **용량 관리(필요 시)**: Corpus가 너무 커지면 “최근 N일만 유지” 같은 컷오프 옵션을 추가하는 방식으로 관리할 수 있습니다.
+
+### 초기 시드 (1회 실행)
+
+리뷰/인스타 corpus를 처음 쌓기 전에, **corpus_data**로 1회 시드할 수 있습니다.
+
+| 파일 | 용도 |
+|------|------|
+| `corpus_data/naver_shopping.txt` | 탭 구분, 2열 = 리뷰 문장 → 리뷰 TF-IDF corpus 시드 |
+| (선택) `corpus_data/kowiki-latest-pages-articles.xml.bz2` | 사용하지 않음 |
+
+**1회만 실행하는 시드 스크립트** (프로젝트 루트에서):
+
+```bash
+# 리뷰 corpus 시드 (naver_shopping.txt → reviews_tfidf_corpus.parquet)
+python scripts/seed_reviews_corpus_from_naver.py
+
+# 인스타 IDF 코퍼스 부트스트랩(기존 instagram_tfidf_corpus가 이미 있다면 추천)
+python scripts/bootstrap_instagram_idf_corpus_from_existing.py
+```
+
+이후에는 `main.py` 실행 시 리뷰·인스타 데이터만 계속 append됩니다. (개별로 `run_instagram_daily.py`도 실행 가능)
 
 ---
 
@@ -260,6 +280,10 @@ INSTAGRAM_USER_ID=
 INSTAGRAM_TARGETS=account1,account2
 # VIDEO: transcript | ocr(속도↑) | both(기본)
 # INSTAGRAM_VIDEO_MODE=ocr
+
+# Corpus cutoff (oldest first, by collected_at)
+INSTAGRAM_IDF_MAX_DOCS=200000
+REVIEWS_CORPUS_MAX_DOCS=200000
 ```
 
 ### Google Sheets 연동

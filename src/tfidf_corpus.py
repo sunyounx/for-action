@@ -7,12 +7,18 @@ from pathlib import Path
 import pandas as pd
 
 from src.analyzer import extract_keywords_cached
-from src.config import BASE_DIR
+from src.config import BASE_DIR, INSTAGRAM_IDF_MAX_DOCS, REVIEWS_CORPUS_MAX_DOCS
 
 # Corpus paths (A-A: tokenized-only, separated)
 DATA_DIR = BASE_DIR / "data"
 INSTAGRAM_CORPUS_PATH = DATA_DIR / "instagram_tfidf_corpus.parquet"
+INSTAGRAM_IDF_CORPUS_PATH = DATA_DIR / "instagram_idf_corpus_tokens.parquet"
 REVIEWS_CORPUS_PATH = DATA_DIR / "reviews_tfidf_corpus.parquet"
+
+# Initial seed sources (corpus_data/)
+CORPUS_DATA_DIR = BASE_DIR / "corpus_data"
+NAVER_SHOPPING_TXT = CORPUS_DATA_DIR / "naver_shopping.txt"
+KOWIKI_XML = CORPUS_DATA_DIR / "kowiki-latest-pages-articles.xml.bz2"
 
 
 def _append_parquet_dedup(path: Path, new_df: pd.DataFrame, key_col: str, keep: str = "last") -> pd.DataFrame:
@@ -34,6 +40,47 @@ def _append_parquet_dedup(path: Path, new_df: pd.DataFrame, key_col: str, keep: 
         merged = merged.drop_duplicates(subset=[key_col], keep=keep)
     merged.to_parquet(path, index=False)
     return merged
+
+
+def _apply_max_docs_cutoff(df: pd.DataFrame, max_docs: int, ts_col: str = "collected_at") -> pd.DataFrame:
+    """Keep only the latest max_docs rows, cutting off oldest first.
+
+    If ts_col is present and parseable, uses it to sort.
+    Otherwise, falls back to keeping the tail in current order.
+    """
+    if max_docs <= 0 or df is None or df.empty:
+        return df
+    if len(df) <= max_docs:
+        return df
+
+    if ts_col in df.columns:
+        try:
+            ts = pd.to_datetime(df[ts_col], errors="coerce")
+            if ts.notna().any():
+                df2 = df.copy()
+                df2["_ts"] = ts
+                df2 = df2.sort_values("_ts", kind="mergesort").drop(columns=["_ts"])
+                return df2.tail(max_docs).reset_index(drop=True)
+        except Exception:
+            pass
+
+    return df.tail(max_docs).reset_index(drop=True)
+
+
+def _enforce_parquet_max_docs(path: Path, max_docs: int, ts_col: str = "collected_at") -> None:
+    if max_docs <= 0 or not path.exists():
+        return
+    try:
+        df = pd.read_parquet(path)
+    except Exception:
+        return
+    if df is None or df.empty or len(df) <= max_docs:
+        return
+    trimmed = _apply_max_docs_cutoff(df, max_docs=max_docs, ts_col=ts_col)
+    try:
+        trimmed.to_parquet(path, index=False)
+    except Exception:
+        return
 
 
 def _stable_text_hash(s: str) -> str:
@@ -82,6 +129,48 @@ def update_instagram_corpus(posts_df_with_content: pd.DataFrame) -> Path:
     return INSTAGRAM_CORPUS_PATH
 
 
+def update_instagram_idf_corpus(posts_df_with_content: pd.DataFrame) -> Path:
+    """Update Instagram IDF corpus with tokenized documents per media_id.
+
+    Expects columns: media_id, content_text (and optionally account, timestamp).
+    Stores: doc_id, account, timestamp, collected_at, tokens_doc
+    """
+    if posts_df_with_content is None or posts_df_with_content.empty:
+        return INSTAGRAM_IDF_CORPUS_PATH
+    if "media_id" not in posts_df_with_content.columns or "content_text" not in posts_df_with_content.columns:
+        return INSTAGRAM_IDF_CORPUS_PATH
+
+    from src.instagram_keywords import _load_keyword_exclude, _tokenizer
+
+    exclude = _load_keyword_exclude()
+    rows = []
+    collected_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    for _, r in posts_df_with_content.iterrows():
+        media_id = str(r.get("media_id", "") or "").strip()
+        if not media_id:
+            continue
+        text = str(r.get("content_text", "") or "")
+        tokens = _tokenizer(text, exclude=exclude)
+        if not tokens:
+            continue
+        rows.append(
+            {
+                "doc_id": media_id,
+                "account": str(r.get("account", "") or ""),
+                "timestamp": str(r.get("timestamp", "") or ""),
+                "collected_at": collected_at,
+                "tokens_doc": " ".join(tokens),
+            }
+        )
+
+    if not rows:
+        return INSTAGRAM_IDF_CORPUS_PATH
+    df = pd.DataFrame(rows)
+    _append_parquet_dedup(INSTAGRAM_IDF_CORPUS_PATH, df, key_col="doc_id", keep="last")
+    _enforce_parquet_max_docs(INSTAGRAM_IDF_CORPUS_PATH, max_docs=INSTAGRAM_IDF_MAX_DOCS, ts_col="collected_at")
+    return INSTAGRAM_IDF_CORPUS_PATH
+
+
 def update_reviews_corpus(reviews_df: pd.DataFrame) -> Path:
     """Update Reviews TF-IDF corpus with tokenized documents per review."""
     if reviews_df is None or reviews_df.empty:
@@ -122,6 +211,7 @@ def update_reviews_corpus(reviews_df: pd.DataFrame) -> Path:
         return REVIEWS_CORPUS_PATH
     df = pd.DataFrame(rows)
     _append_parquet_dedup(REVIEWS_CORPUS_PATH, df, key_col="doc_id", keep="last")
+    _enforce_parquet_max_docs(REVIEWS_CORPUS_PATH, max_docs=REVIEWS_CORPUS_MAX_DOCS, ts_col="collected_at")
     return REVIEWS_CORPUS_PATH
 
 

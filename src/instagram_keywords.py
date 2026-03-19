@@ -1,5 +1,7 @@
-"""Instagram TF-IDF 키워드 + engagement 집계. IDF는 리뷰 corpus 기반."""
+"""Instagram TF-IDF 키워드 + engagement 집계.
 
+IDF 학습 코퍼스는 Instagram에서 누적된 토큰 문서(`data/instagram_idf_corpus_tokens.parquet`)만 사용합니다.
+"""
 import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -14,6 +16,10 @@ INSTA_STOPWORDS = {
 }
 
 KEYWORD_EXCLUDE_PATH = BASE_DIR / "data" / "instagram_keyword_exclude.txt"
+
+DATA_DIR = BASE_DIR / "data"
+
+IDF_TOKENS_CACHE_PATH = DATA_DIR / "instagram_idf_corpus_tokens.parquet"
 
 
 def _load_keyword_exclude() -> set[str]:
@@ -32,43 +38,20 @@ def _load_keyword_exclude() -> set[str]:
     return out
 
 
-REVIEWS_CACHE_PATH = BASE_DIR / "data" / "reviews_cache.parquet"
-SAMPLE_CSV_PATH = BASE_DIR / "sample.csv"
-MIN_REVIEW_CORPUS_DOCS = 10  # 이 수 이상이면 리뷰 IDF 사용
+MIN_IDF_CORPUS_DOCS = 10  # 이 수 이상이면 IDF 기반 사용
 
 
-def _load_review_corpus() -> list[str]:
-    """리뷰 corpus 로드 (IDF 계산용).
-
-    우선순위:
-    1) 누적 TF-IDF corpus (data/reviews_tfidf_corpus.parquet의 tokens)
-    2) 하위호환: reviews_cache.parquet(content) → sample.csv(content)
-    """
+def _load_instagram_idf_token_docs() -> list[str]:
+    """IDF 학습용 누적 코퍼스 로드 (tokens_doc column)."""
+    if not IDF_TOKENS_CACHE_PATH.exists():
+        return []
     try:
-        from src.tfidf_corpus import load_reviews_corpus_tokens
-
-        tokens_docs = load_reviews_corpus_tokens()
-        if tokens_docs:
-            return tokens_docs
+        df = pd.read_parquet(IDF_TOKENS_CACHE_PATH)
+        if "tokens_doc" not in df.columns or df.empty:
+            return []
+        return df["tokens_doc"].dropna().astype(str).tolist()
     except Exception:
-        pass
-
-    corpus = []
-    if REVIEWS_CACHE_PATH.exists():
-        try:
-            df = pd.read_parquet(REVIEWS_CACHE_PATH)
-            if "content" in df.columns and not df.empty:
-                corpus = [" ".join(_tokenizer(t)) for t in df["content"].dropna().astype(str).tolist() if str(t).strip()]
-        except Exception:
-            pass
-    if not corpus and SAMPLE_CSV_PATH.exists():
-        try:
-            df = pd.read_csv(SAMPLE_CSV_PATH, encoding="utf-8-sig")
-            if "content" in df.columns and not df.empty:
-                corpus = [" ".join(_tokenizer(t)) for t in df["content"].dropna().astype(str).tolist() if str(t).strip()]
-        except Exception:
-            pass
-    return corpus
+        return []
 
 
 # analyzer: 공백으로 구분된 키워드 문자열을 그대로 사용
@@ -145,16 +128,18 @@ def compute_tfidf_keywords(
         min_df=1,
     )
 
-    # IDF: 리뷰 corpus 기반 (도메인에서 희소한 키워드 = 트렌드)
+    # IDF: Instagram 누적 코퍼스 기반
     # top_n=None(전체)일 때는 인스타 게시물만으로 fit → 인스타에서 추출한 모든 키워드 반환
-    review_raw = _load_review_corpus()
-    review_docs = [" ".join(_tokenizer(t, exclude=exclude)) for t in review_raw if t.strip()]
-    use_review_idf = top_n is not None and len(review_docs) >= MIN_REVIEW_CORPUS_DOCS
+    idf_docs = []
+    use_idf = top_n is not None
+    if use_idf:
+        idf_docs = _load_instagram_idf_token_docs()
+        use_idf = len(idf_docs) >= MIN_IDF_CORPUS_DOCS
 
-    if use_review_idf:
-        vectorizer.fit(review_docs)
+    if use_idf:
+        vectorizer.fit(idf_docs)
         X = vectorizer.transform(valid_docs)
-        print(f"  [IDF] 리뷰 corpus {len(review_docs)}건 기준")
+        print(f"  [IDF] 인스타 누적 corpus {len(idf_docs)}건 기준")
     else:
         X = vectorizer.fit_transform(valid_docs)
         if top_n is None:
