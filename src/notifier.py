@@ -4,7 +4,19 @@ from datetime import datetime
 import pandas as pd
 import requests
 
-from src.config import TEAMS_WEBHOOK_URL, TEAMS_WEBHOOK_URL_NOTIFY
+from src.config import LABS_DEEP_LINK, TEAMS_WEBHOOK_URL, TEAMS_WEBHOOK_URL_NOTIFY
+
+
+def _apply_labs_channel_actions(card_content: dict) -> dict:
+    """LABS_DEEP_LINK가 있으면 Adaptive Card에 채널 이동 버튼을 붙입니다."""
+    link = (LABS_DEEP_LINK or "").strip()
+    if not link:
+        return card_content
+    out = dict(card_content)
+    out["actions"] = [
+        {"type": "Action.OpenUrl", "title": "👉 해당 채널로 이동", "url": link},
+    ]
+    return out
 
 
 def _section(title, items, icon="▪"):
@@ -151,17 +163,20 @@ def _build_message(analysis_results, copies=None):
         if copy_items:
             body.append(_section("✍️  AI 생성 카피", copy_items))
 
+    inner = _apply_labs_channel_actions(
+        {
+            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+            "type": "AdaptiveCard",
+            "version": "1.4",
+            "body": body,
+        }
+    )
     card = {
         "type": "message",
         "attachments": [
             {
                 "contentType": "application/vnd.microsoft.card.adaptive",
-                "content": {
-                    "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
-                    "type": "AdaptiveCard",
-                    "version": "1.4",
-                    "body": body,
-                },
+                "content": inner,
             }
         ],
     }
@@ -221,11 +236,19 @@ def send_instagram_new_posts(new_posts_df, webhook_url=None, title_override=None
         *items,
     ]
 
+    inner = _apply_labs_channel_actions(
+        {
+            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+            "type": "AdaptiveCard",
+            "version": "1.4",
+            "body": body,
+        }
+    )
     card = {
         "type": "message",
         "attachments": [{
             "contentType": "application/vnd.microsoft.card.adaptive",
-            "content": {"$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "type": "AdaptiveCard", "version": "1.4", "body": body},
+            "content": inner,
         }],
     }
 
@@ -308,11 +331,19 @@ def send_instagram_daily_insights(posts_df, insights: dict, webhook_url=None, ti
     if len(body) <= 1:
         return False
 
+    inner = _apply_labs_channel_actions(
+        {
+            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+            "type": "AdaptiveCard",
+            "version": "1.4",
+            "body": body,
+        }
+    )
     card = {
         "type": "message",
         "attachments": [{
             "contentType": "application/vnd.microsoft.card.adaptive",
-            "content": {"$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "type": "AdaptiveCard", "version": "1.4", "body": body},
+            "content": inner,
         }],
     }
 
@@ -329,30 +360,33 @@ def send_error_to_teams(error_message):
         return False
 
     today = datetime.now().strftime("%Y-%m-%d %H:%M")
+    inner = _apply_labs_channel_actions(
+        {
+            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+            "type": "AdaptiveCard",
+            "version": "1.4",
+            "body": [
+                {
+                    "type": "TextBlock",
+                    "size": "Large",
+                    "weight": "Bolder",
+                    "text": f"[오류] 키워드 자동화 실패 ({today})",
+                    "color": "Attention",
+                },
+                {
+                    "type": "TextBlock",
+                    "text": error_message[:500],
+                    "wrap": True,
+                },
+            ],
+        }
+    )
     card = {
         "type": "message",
         "attachments": [
             {
                 "contentType": "application/vnd.microsoft.card.adaptive",
-                "content": {
-                    "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
-                    "type": "AdaptiveCard",
-                    "version": "1.4",
-                    "body": [
-                        {
-                            "type": "TextBlock",
-                            "size": "Large",
-                            "weight": "Bolder",
-                            "text": f"[오류] 키워드 자동화 실패 ({today})",
-                            "color": "Attention",
-                        },
-                        {
-                            "type": "TextBlock",
-                            "text": error_message[:500],
-                            "wrap": True,
-                        },
-                    ],
-                },
+                "content": inner,
             }
         ],
     }
@@ -370,35 +404,45 @@ def send_error_to_teams(error_message):
     return True
 
 
-def send_simple_notify(text: str, webhook_url: str | None = None) -> bool:
-    """짧은 텍스트 알림을 Teams로 전송합니다."""
-    url = (webhook_url or TEAMS_WEBHOOK_URL_NOTIFY or "").strip()
-    if not url:
-        return False
-
-    card = {
+def build_simple_notify_payload(text: str) -> dict:
+    """send_simple_notify와 동일한 Teams message+AdaptiveCard 페이로드를 만듭니다 (전송 없음)."""
+    inner = _apply_labs_channel_actions(
+        {
+            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+            "type": "AdaptiveCard",
+            "version": "1.4",
+            "body": [
+                {"type": "TextBlock", "text": text, "wrap": True, "weight": "Bolder"},
+            ],
+        }
+    )
+    return {
         "type": "message",
         "attachments": [
             {
                 "contentType": "application/vnd.microsoft.card.adaptive",
-                "content": {
-                    "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
-                    "type": "AdaptiveCard",
-                    "version": "1.4",
-                    "body": [
-                        {"type": "TextBlock", "text": text, "wrap": True, "weight": "Bolder"},
-                    ],
-                },
+                "contentUrl": None,
+                "content": inner,
             }
         ],
     }
 
-    try:
-        r = requests.post(url, data=json.dumps(card), headers={"Content-Type": "application/json"}, timeout=20)
-        return r.status_code in (200, 202)
-    except Exception:
+
+def send_simple_notify(text: str, webhook_url: str | None = None) -> bool:
+    url = (webhook_url or TEAMS_WEBHOOK_URL_NOTIFY or "").strip()
+    if not url:
         return False
 
+    payload = build_simple_notify_payload(text)
+
+    try:
+        r = requests.post(url, json=payload, timeout=20)
+        print(f"STATUS: {r.status_code}")   # 추가
+        print(f"BODY: {r.text[:300]}")       # 추가
+        return r.status_code in (200, 202)
+    except Exception as e:
+        print(f"예외: {e}")
+        return False
 
 def send_to_teams(analysis_results, copies=None):
     """분석 결과를 Teams 채널에 전송합니다."""

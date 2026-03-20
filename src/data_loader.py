@@ -1,4 +1,5 @@
 import json
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -127,6 +128,34 @@ def filter_by_date(df, target_date=None, yesterday=False):
             target_date -= pd.Timedelta(days=1)
     else:
         target_date = pd.Timestamp(target_date).normalize()
+
+    # region agent log
+    try:
+        with open("debug-883035.log", "a", encoding="utf-8") as f:
+            f.write(
+                json.dumps(
+                    {
+                        "sessionId": "883035",
+                        "hypothesisId": "H2",
+                        "location": "data_loader.py:filter_by_date",
+                        "message": "computed_target_date",
+                        "data": {
+                            "yesterday_flag": yesterday,
+                            "target_date_normalized": str(target_date),
+                            "local_now": str(pd.Timestamp.now().normalize()),
+                            "sample_unique_dates": df["date"].dt.normalize().dropna().astype(str).unique()[:5].tolist()
+                            if "date" in df.columns
+                            else [],
+                        },
+                        "timestamp": int(time.time() * 1000),
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+    except Exception:
+        pass
+    # endregion
 
     before = len(df)
     mask = df["date"].dt.normalize() == target_date

@@ -43,18 +43,16 @@ jobs:
           mkdir -p credentials
           echo "${{ secrets.GOOGLE_CREDENTIALS_JSON }}" | base64 -d > credentials/service_account.json
 
-      - name: Create .env
+      # Repository secret `ENV`에 로컬 .env 전체(멀티라인)를 붙여 넣음
+      - name: Create .env from ENV secret
+        env:
+          ENV_CONTENTS: ${{ secrets.ENV }}
         run: |
-          cat <<EOF > .env
-          GOOGLE_SHEETS_URL=${{ secrets.GOOGLE_SHEETS_URL }}
-          GOOGLE_SHEETS_WORKSHEET=${{ secrets.GOOGLE_SHEETS_WORKSHEET }}
-          GOOGLE_CREDENTIALS_PATH=credentials/service_account.json
-          GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}
-          TEAMS_WEBHOOK_URL=${{ secrets.TEAMS_WEBHOOK_URL }}
-          INSTAGRAM_ACCESS_TOKEN=${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
-          INSTAGRAM_USER_ID=${{ secrets.INSTAGRAM_USER_ID }}
-          INSTAGRAM_TARGETS=${{ secrets.INSTAGRAM_TARGETS }}
-          EOF
+          if [ -z "$ENV_CONTENTS" ]; then
+            echo "secrets.ENV is empty — add the full .env in GitHub Actions secrets."
+            exit 1
+          fi
+          echo "$ENV_CONTENTS" > .env
 
       - name: Run analysis
         run: python main.py --source sheets

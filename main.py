@@ -1,4 +1,5 @@
 import argparse
+import json
 import sys
 import io
 import time
@@ -21,6 +22,33 @@ from src import embedding_store
 from src.tfidf_corpus import update_reviews_corpus
 
 from run_instagram_daily import run_instagram_daily_for_date
+
+# region agent log
+_DEBUG_LOG = "debug-883035.log"
+
+
+def _agent_log(hypothesis_id: str, location: str, message: str, data: dict) -> None:
+    try:
+        with open(_DEBUG_LOG, "a", encoding="utf-8") as f:
+            f.write(
+                json.dumps(
+                    {
+                        "sessionId": "883035",
+                        "hypothesisId": hypothesis_id,
+                        "location": location,
+                        "message": message,
+                        "data": data,
+                        "timestamp": int(time.time() * 1000),
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+    except Exception:
+        pass
+
+
+# endregion
 
 
 def parse_args():
@@ -132,6 +160,27 @@ def main():
             elif target == "today":
                 target = datetime.now(KST).strftime("%Y-%m-%d")
                 filter_yesterday = False
+            # region agent log
+            _agent_log(
+                "H1",
+                "main.py:before_filter_by_date",
+                "date_filter_inputs",
+                {
+                    "args_date": args.date,
+                    "args_yesterday": args.yesterday,
+                    "args_today_only": args.today_only,
+                    "args_all": args.all,
+                    "target_after_kw": target,
+                    "filter_yesterday": filter_yesterday,
+                    "kst_today": datetime.now(KST).strftime("%Y-%m-%d"),
+                    "kst_yesterday": (datetime.now(KST) - timedelta(days=1)).strftime("%Y-%m-%d"),
+                    "df_date_min": str(full_df["date"].min()) if "date" in full_df.columns else None,
+                    "df_date_max": str(full_df["date"].max()) if "date" in full_df.columns else None,
+                    "utc_now_normalize": str(pd.Timestamp.now(tz="UTC").normalize()),
+                    "local_now_normalize": str(pd.Timestamp.now().normalize()),
+                },
+            )
+            # endregion
             today_df = filter_by_date(full_df, target, yesterday=filter_yesterday)
 
         if use_date_filter:
