@@ -113,7 +113,7 @@ def frequency_analysis(df, top_n=20):
     return result
 
 
-def tfidf_analysis(df, top_n=20):
+def tfidf_analysis(df, top_n=20, corpus_brand_id: str | None = None):
     """TF-IDF 분석. 각 리뷰를 문서로 취급.
 
     기본 동작:
@@ -129,7 +129,7 @@ def tfidf_analysis(df, top_n=20):
     try:
         from src.tfidf_corpus import load_reviews_corpus_tokens
 
-        corpus_docs = load_reviews_corpus_tokens()
+        corpus_docs = load_reviews_corpus_tokens(corpus_brand_id)
     except Exception:
         corpus_docs = []
 
@@ -468,7 +468,7 @@ def extract_review_phrases(df):
     return list(set(phrases))
 
 
-def daily_unusual_keywords(today_df, historical_df, top_n=10):
+def daily_unusual_keywords(today_df, historical_df, top_n=10, reviews_corpus_path: Path | None = None):
     """과거 리뷰 전체의 IDF로 오늘 유독 두드러지는 키워드를 탐지합니다.
 
     score = (오늘 빈도 / 오늘 리뷰 수) x (과거 IDF)
@@ -504,10 +504,11 @@ def daily_unusual_keywords(today_df, historical_df, top_n=10):
     try:
         from src.tfidf_corpus import REVIEWS_CORPUS_PATH
 
-        if not REVIEWS_CORPUS_PATH.exists():
-            raise FileNotFoundError(str(REVIEWS_CORPUS_PATH))
+        rpath = reviews_corpus_path or REVIEWS_CORPUS_PATH
+        if not rpath.exists():
+            raise FileNotFoundError(str(rpath))
 
-        corpus_df = pd.read_parquet(REVIEWS_CORPUS_PATH)
+        corpus_df = pd.read_parquet(rpath)
         if corpus_df.empty or "doc_id" not in corpus_df.columns or "tokens" not in corpus_df.columns:
             raise ValueError("reviews corpus parquet 스키마 불일치")
 
@@ -640,18 +641,19 @@ def generate_wordcloud(df, filename="wordcloud_all.png", title="전체 리뷰"):
     return path
 
 
-def run_analysis(df):
+def run_analysis(df, corpus_brand_id: str | None = None):
     """전체 NLP 분석 파이프라인 실행.
 
     Args:
         df: 분석 대상 DataFrame (날짜 필터링 + 전처리 완료)
+        corpus_brand_id: 누적 리뷰 코퍼스(TF-IDF·IDF) 브랜드 구분 (멀티 브랜드 시)
     """
     print("=" * 50)
     print("  Phase 3: NLP 분석")
     print("=" * 50)
 
     freq_df = frequency_analysis(df)
-    tfidf_df = tfidf_analysis(df)
+    tfidf_df = tfidf_analysis(df, corpus_brand_id=corpus_brand_id)
     sent_kw = sentiment_keywords(df)
 
     smart_df = smart_phrase_analysis(df)

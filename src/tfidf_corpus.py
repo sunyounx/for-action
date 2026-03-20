@@ -15,6 +15,14 @@ INSTAGRAM_CORPUS_PATH = DATA_DIR / "instagram_tfidf_corpus.parquet"
 INSTAGRAM_IDF_CORPUS_PATH = DATA_DIR / "instagram_idf_corpus_tokens.parquet"
 REVIEWS_CORPUS_PATH = DATA_DIR / "reviews_tfidf_corpus.parquet"
 
+
+def reviews_tfidf_corpus_path(brand_id: str | None = None) -> Path:
+    """브랜드별 리뷰 TF-IDF 누적 코퍼스 경로 (IDF 트렌드 키워드용)."""
+    if brand_id:
+        return DATA_DIR / f"reviews_tfidf_corpus_{brand_id}.parquet"
+    return REVIEWS_CORPUS_PATH
+
+
 # Initial seed sources (corpus_data/)
 CORPUS_DATA_DIR = BASE_DIR / "corpus_data"
 NAVER_SHOPPING_TXT = CORPUS_DATA_DIR / "naver_shopping.txt"
@@ -171,12 +179,13 @@ def update_instagram_idf_corpus(posts_df_with_content: pd.DataFrame) -> Path:
     return INSTAGRAM_IDF_CORPUS_PATH
 
 
-def update_reviews_corpus(reviews_df: pd.DataFrame) -> Path:
+def update_reviews_corpus(reviews_df: pd.DataFrame, brand_id: str | None = None) -> Path:
     """Update Reviews TF-IDF corpus with tokenized documents per review."""
+    path = reviews_tfidf_corpus_path(brand_id)
     if reviews_df is None or reviews_df.empty:
-        return REVIEWS_CORPUS_PATH
+        return path
     if "content" not in reviews_df.columns:
-        return REVIEWS_CORPUS_PATH
+        return path
 
     collected_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -208,17 +217,19 @@ def update_reviews_corpus(reviews_df: pd.DataFrame) -> Path:
         )
 
     if not rows:
-        return REVIEWS_CORPUS_PATH
+        return path
     df = pd.DataFrame(rows)
-    _append_parquet_dedup(REVIEWS_CORPUS_PATH, df, key_col="doc_id", keep="last")
-    _enforce_parquet_max_docs(REVIEWS_CORPUS_PATH, max_docs=REVIEWS_CORPUS_MAX_DOCS, ts_col="collected_at")
-    return REVIEWS_CORPUS_PATH
+    _append_parquet_dedup(path, df, key_col="doc_id", keep="last")
+    _enforce_parquet_max_docs(path, max_docs=REVIEWS_CORPUS_MAX_DOCS, ts_col="collected_at")
+    return path
 
 
 _insta_tokens_cache: list[str] | None = None
 _insta_tokens_mtime: float = 0.0
 _review_tokens_cache: list[str] | None = None
 _review_tokens_mtime: float = 0.0
+# 멀티 브랜드: 키 brand_id 또는 "__default__"
+_review_tokens_by_brand: dict[str, tuple[list[str], float]] = {}
 
 
 def load_instagram_corpus_tokens() -> list[str]:
@@ -236,15 +247,25 @@ def load_instagram_corpus_tokens() -> list[str]:
     return tokens
 
 
-def load_reviews_corpus_tokens() -> list[str]:
+def load_reviews_corpus_tokens(brand_id: str | None = None) -> list[str]:
     """Load tokenized docs from reviews corpus (tokens column)."""
-    global _review_tokens_cache, _review_tokens_mtime
-    if not REVIEWS_CORPUS_PATH.exists():
+    global _review_tokens_cache, _review_tokens_mtime, _review_tokens_by_brand
+    path = reviews_tfidf_corpus_path(brand_id)
+    if not path.exists():
         return []
-    mtime = REVIEWS_CORPUS_PATH.stat().st_mtime
+    mtime = path.stat().st_mtime
+    if brand_id:
+        bkey = brand_id
+        cached = _review_tokens_by_brand.get(bkey)
+        if cached is not None and cached[1] == mtime:
+            return cached[0]
+        df = pd.read_parquet(path)
+        tokens = df["tokens"].dropna().astype(str).tolist() if "tokens" in df.columns else []
+        _review_tokens_by_brand[bkey] = (tokens, mtime)
+        return tokens
     if _review_tokens_cache is not None and mtime == _review_tokens_mtime:
         return _review_tokens_cache
-    df = pd.read_parquet(REVIEWS_CORPUS_PATH)
+    df = pd.read_parquet(path)
     tokens = df["tokens"].dropna().astype(str).tolist() if "tokens" in df.columns else []
     _review_tokens_cache = tokens
     _review_tokens_mtime = mtime

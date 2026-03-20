@@ -261,6 +261,7 @@ def fetch_posts_by_date(
     target_date: date,
     limit_per_account: int = 5,
     download_media: bool | None = None,
+    targets: list[str] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """target_date에 올라온 게시물만 반환 (수집 시점이 아닌 게시일 기준).
 
@@ -280,7 +281,12 @@ def fetch_posts_by_date(
         yesterday_kst = (datetime.now(kst) - timedelta(days=1)).date()
         download_media = target_date in (today_kst, yesterday_kst)
 
-    new_df = fetch_all_targets(limit_per_account=limit_per_account, download=bool(download_media))
+    tlist = targets if targets is not None else INSTAGRAM_TARGETS
+    new_df = fetch_all_targets(
+        targets=tlist,
+        limit_per_account=limit_per_account,
+        download=bool(download_media),
+    )
     if new_df.empty:
         return load_instagram_cache(), pd.DataFrame()
 
@@ -307,9 +313,9 @@ def fetch_posts_by_date(
     daily = daily.drop(columns=["_kst_date"], errors="ignore")
     merged = merged.drop(columns=["_kst_date"], errors="ignore")
 
-    # 현재 TARGETS에 있는 계정만 (env에서 제거한 계정은 캐시에 있어도 제외)
-    if INSTAGRAM_TARGETS and "account" in daily.columns:
-        daily = daily[daily["account"].isin(INSTAGRAM_TARGETS)]
+    # 이번 실행 대상 계정만 (브랜드별 타깃)
+    if tlist and "account" in daily.columns:
+        daily = daily[daily["account"].isin(tlist)]
 
     # 메인 게시물만, engagement 순 정렬
     if "is_carousel_child" in daily.columns:

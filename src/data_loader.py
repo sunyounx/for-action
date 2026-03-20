@@ -25,6 +25,57 @@ SCOPES = [
     "https://www.googleapis.com/auth/drive.readonly",
 ]
 
+# 다른 디비전 시트: review → content, Date_ → date 등 별칭 정규화
+_REVIEW_TEXT_ALIASES = ("review", "review_text", "review_content", "리뷰", "본문")
+_EMOTION_ALIASES = ("review_emotion", "emotion", "sentiment", "감정")
+
+
+def normalize_review_sheet_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """컬럼명이 표준(REQUIRED_COLUMNS)과 다를 때 표준 이름으로 맞추고, 없는 필수 컬럼은 기본값으로 채웁니다.
+
+    지원 예: product_id, product_name, review, review_emotion, Date_
+    → content, product_name, … 감정 분석, date
+    """
+    if df is None or df.empty:
+        return df
+    out = df.copy()
+    out.columns = [str(c).strip() for c in out.columns]
+
+    def _rename_if_needed(canonical: str, aliases: tuple[str, ...]) -> None:
+        if canonical in out.columns:
+            return
+        lower_map = {str(c).strip().lower(): c for c in out.columns}
+        for alt in aliases:
+            if alt in out.columns:
+                out.rename(columns={alt: canonical}, inplace=True)
+                print(f"  [컬럼 정규화] {alt!r} → {canonical!r}")
+                return
+            src = lower_map.get(alt.lower().strip())
+            if src is not None:
+                out.rename(columns={src: canonical}, inplace=True)
+                print(f"  [컬럼 정규화] {src!r} → {canonical!r}")
+                return
+
+    _rename_if_needed("content", _REVIEW_TEXT_ALIASES)
+    # Date_ 등 대소문자 혼합 헤더
+    _rename_if_needed("date", ("Date_", "DATE", "날짜", "작성일", "review_date"))
+    _rename_if_needed("감정 분석", _EMOTION_ALIASES)
+
+    synth_ids = [f"__row_{i}" for i in range(len(out))]
+    for col in REQUIRED_COLUMNS:
+        if col in out.columns:
+            continue
+        if col in ("date", "created_at"):
+            out[col] = pd.NaT
+        elif col in ("id", "review_id"):
+            out[col] = synth_ids
+        elif col == "감정 분석":
+            out[col] = "미분류"
+        else:
+            out[col] = ""
+
+    return out
+
 
 def load_from_csv(path=None, encoding="utf-8-sig"):
     """로컬 CSV 파일에서 데이터를 로드합니다."""
@@ -168,37 +219,50 @@ def filter_by_date(df, target_date=None, yesterday=False):
     return filtered
 
 
-def _load_reviews_cache():
+def _reviews_cache_paths(cache_key: str | None = None):
+    """멀티 브랜드 시 cache_key마다 별도 Parquet/메타."""
+    if cache_key:
+        return (
+            DATA_DIR / f"reviews_cache_{cache_key}.parquet",
+            DATA_DIR / f"reviews_meta_{cache_key}.json",
+        )
+    return REVIEWS_CACHE_PATH, REVIEWS_META_PATH
+
+
+def _load_reviews_cache(cache_key: str | None = None):
     """리뷰 캐시를 로드합니다. 없으면 None."""
-    if not REVIEWS_CACHE_PATH.exists() or not REVIEWS_META_PATH.exists():
+    path, meta_path = _reviews_cache_paths(cache_key)
+    if not path.exists() or not meta_path.exists():
         return None, None
     try:
-        df = pd.read_parquet(REVIEWS_CACHE_PATH)
-        with open(REVIEWS_META_PATH, encoding="utf-8") as f:
+        df = pd.read_parquet(path)
+        with open(meta_path, encoding="utf-8") as f:
             meta = json.load(f)
         return df, meta
     except Exception:
         return None, None
 
 
-def _save_reviews_cache(df):
+def _save_reviews_cache(df, cache_key: str | None = None):
     """리뷰를 캐시에 저장합니다."""
-    DATA_DIR.mkdir(exist_ok=True)
-    df.to_parquet(REVIEWS_CACHE_PATH, index=False)
+    path, meta_path = _reviews_cache_paths(cache_key)
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(path, index=False)
     meta = {
         "updated_at": datetime.now().strftime("%Y-%m-%d"),
         "row_count": len(df),
     }
-    with open(REVIEWS_META_PATH, "w", encoding="utf-8") as f:
+    with open(meta_path, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
 
 
-def load_data(source="csv", force_refresh=False, **kwargs):
+def load_data(source="csv", force_refresh=False, cache_key: str | None = None, **kwargs):
     """데이터를 로드하고 검증 및 타입 변환까지 수행하는 통합 함수.
 
     Args:
         source: "csv" 또는 "sheets"
         force_refresh: True면 sheets 캐시 무시하고 API에서 새로 받음
+        cache_key: 멀티 브랜드 시 브랜드별 시트 캐시 파일 분리 (예: older, menokin)
         **kwargs: load_from_csv 또는 load_from_sheets에 전달할 인자
 
     Returns:
@@ -208,11 +272,13 @@ def load_data(source="csv", force_refresh=False, **kwargs):
         df = load_from_csv(**kwargs)
     elif source == "sheets":
         today = datetime.now().strftime("%Y-%m-%d")
+        cache_parquet, _ = _reviews_cache_paths(cache_key)
         if not force_refresh:
-            cached_df, meta = _load_reviews_cache()
+            cached_df, meta = _load_reviews_cache(cache_key)
             if cached_df is not None and meta and meta.get("updated_at") == today:
                 print(f"  [캐시] 리뷰 {meta.get('row_count', len(cached_df))}건 (갱신: {today})")
-                df = convert_dtypes(cached_df)
+                df = normalize_review_sheet_columns(cached_df)
+                df = convert_dtypes(df)
                 validate_dataframe(df)
                 return df
 
@@ -221,13 +287,15 @@ def load_data(source="csv", force_refresh=False, **kwargs):
             df = result[list(result.keys())[0]]  # 단일 시트 가정
         else:
             df = result
+        df = normalize_review_sheet_columns(df)
         df = convert_dtypes(df)
         validate_dataframe(df)
-        _save_reviews_cache(df)
-        print(f"  [캐시 저장] 리뷰 {len(df)}건 → {REVIEWS_CACHE_PATH.name}")
+        _save_reviews_cache(df, cache_key)
+        print(f"  [캐시 저장] 리뷰 {len(df)}건 → {cache_parquet.name}")
     else:
         raise ValueError(f"지원하지 않는 소스: {source} ('csv' 또는 'sheets'를 사용하세요)")
 
+    df = normalize_review_sheet_columns(df)
     validate_dataframe(df)
     df = convert_dtypes(df)
     return df

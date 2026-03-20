@@ -1,9 +1,71 @@
+import json
 import os
+import re
 from pathlib import Path
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
+
+
+def _sanitize_brand_id(raw: str) -> str:
+    s = (raw or "").strip()
+    if not s:
+        return "default"
+    return re.sub(r"[^a-zA-Z0-9_-]", "_", s)[:64]
+
+
+def load_pipeline_brands():
+    """멀티 브랜드 파이프라인 설정. 비어 있으면 단일 브랜드(.env 기본값만 사용).
+
+    환경변수 PIPELINE_BRANDS_JSON 예 (한 줄 JSON):
+    [
+      {"id":"older","name":"올더뮤","google_sheets_url":"https://docs.google.com/...",
+       "google_sheets_worksheet":"시트1","instagram_targets":"acc1,acc2",
+       "teams_webhook_url":"https://outlook.office.com/webhook/...",
+       "teams_webhook_url_notify":"..."},
+      {"id":"menokin","name":"메노킨",...}
+    ]
+    teams_* 생략 시 전역 TEAMS_WEBHOOK_URL / NOTIFY 사용.
+    instagram_targets 생략·빈 문자열이면 해당 브랜드 인스타 단계는 건너뜀.
+    """
+    raw = os.getenv("PIPELINE_BRANDS_JSON", "").strip()
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(data, list):
+        return []
+    out = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        bid = _sanitize_brand_id(str(item.get("id", "") or item.get("slug", "") or ""))
+        name = (item.get("name") or item.get("label") or bid).strip()
+        url = (item.get("google_sheets_url") or "").strip()
+        if not url:
+            continue
+        ws = (item.get("google_sheets_worksheet") or "").strip()
+        ig = (item.get("instagram_targets") or "").strip()
+        tw = (item.get("teams_webhook_url") or "").strip()
+        twn = (item.get("teams_webhook_url_notify") or "").strip()
+        out.append(
+            {
+                "id": bid,
+                "name": name or bid,
+                "google_sheets_url": url,
+                "google_sheets_worksheet": ws,
+                "instagram_targets": ig,
+                "teams_webhook_url": tw,
+                "teams_webhook_url_notify": twn,
+            }
+        )
+    return out
+
+
+PIPELINE_BRANDS = load_pipeline_brands()
 
 GOOGLE_SHEETS_URL = os.getenv("GOOGLE_SHEETS_URL", "")
 GOOGLE_SHEETS_WORKSHEET = os.getenv("GOOGLE_SHEETS_WORKSHEET", "")
@@ -66,8 +128,8 @@ OUTPUT_DIR.mkdir(exist_ok=True)
 def validate_env():
     """필수 환경변수 누락 시 명확한 에러 메시지를 출력합니다."""
     missing = []
-    if not GOOGLE_SHEETS_URL:
-        missing.append("GOOGLE_SHEETS_URL")
+    if not GOOGLE_SHEETS_URL and not PIPELINE_BRANDS:
+        missing.append("GOOGLE_SHEETS_URL (또는 PIPELINE_BRANDS_JSON)")
     if not GEMINI_API_KEY:
         missing.append("GEMINI_API_KEY")
 

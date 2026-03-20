@@ -38,9 +38,14 @@ def _section(title, items, icon="▪"):
     }
 
 
-def _build_message(analysis_results, copies=None):
+def _build_message(analysis_results, copies=None, brand_label: str | None = None):
     """분석 결과를 Teams Adaptive Card 형식으로 구성합니다."""
     today = datetime.now().strftime("%Y-%m-%d")
+    title = (
+        f"📊  {brand_label} · 키워드 & 카피 인사이트"
+        if (brand_label or "").strip()
+        else "📊  키워드 & 카피 인사이트 리포트"
+    )
 
     body = [
         {
@@ -50,7 +55,7 @@ def _build_message(analysis_results, copies=None):
             "items": [
                 {
                     "type": "TextBlock",
-                    "text": f"📊  키워드 & 카피 인사이트 리포트",
+                    "text": title,
                     "size": "Large",
                     "weight": "Bolder",
                     "horizontalAlignment": "Center",
@@ -444,21 +449,22 @@ def send_simple_notify(text: str, webhook_url: str | None = None) -> bool:
         print(f"예외: {e}")
         return False
 
-def send_to_teams(analysis_results, copies=None):
+def send_to_teams(analysis_results, copies=None, webhook_url: str | None = None, brand_label: str | None = None):
     """분석 결과를 Teams 채널에 전송합니다."""
-    if not TEAMS_WEBHOOK_URL:
-        print("[Teams] TEAMS_WEBHOOK_URL이 설정되지 않았습니다. 전송을 건너뜁니다.")
+    url = (webhook_url or "").strip() or TEAMS_WEBHOOK_URL
+    if not url:
+        print("[Teams] TEAMS_WEBHOOK_URL(또는 인자 webhook_url)이 비어 있어 전송을 건너뜁니다.")
         return False
 
     print("=" * 50)
     print("  Phase 5: Teams 알림 전송")
     print("=" * 50)
 
-    card = _build_message(analysis_results, copies)
+    card = _build_message(analysis_results, copies, brand_label=brand_label)
 
     try:
         response = requests.post(
-            TEAMS_WEBHOOK_URL,
+            url,
             data=json.dumps(card),
             headers={"Content-Type": "application/json"},
             timeout=30,

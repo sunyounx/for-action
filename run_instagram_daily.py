@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.config import BASE_DIR, INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_USER_ID, INSTAGRAM_TARGETS
+from src.config import BASE_DIR, INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_USER_ID, INSTAGRAM_TARGETS, TEAMS_WEBHOOK_URL
 from src.instagram_client import fetch_posts_by_date
 from src.instagram_insights import extract_insights_for_posts, pick_top_for_teams
 from src.notifier import send_instagram_daily_insights
@@ -31,7 +31,14 @@ def parse_args():
     return parser.parse_args()
 
 
-def run_instagram_daily_for_date(date_arg: str, save_keywords: bool = False) -> bool:
+def run_instagram_daily_for_date(
+    date_arg: str,
+    save_keywords: bool = False,
+    *,
+    instagram_targets: list[str] | None = None,
+    teams_webhook_url: str | None = None,
+    title_override: str | None = None,
+) -> bool:
     """Instagram 일일 인사이트를 지정 날짜로 실행합니다.
 
     `run_instagram_daily.py`는 외부에서 호출될 수 있으므로, 실패 시 `RuntimeError`/`ValueError`를 발생시키고
@@ -40,12 +47,21 @@ def run_instagram_daily_for_date(date_arg: str, save_keywords: bool = False) -> 
     Args:
         date_arg: "yesterday" | "today" | ISO 날짜 (예: "2026-03-14")
         save_keywords: 전체 키워드를 CSV로 저장할지 여부
+        instagram_targets: 브랜드별 계정 목록. None이면 .env의 INSTAGRAM_TARGETS. 빈 리스트면 인스타 단계 스킵.
+        teams_webhook_url: 브랜드별 웹훅. None이면 TEAMS_WEBHOOK_URL.
+        title_override: Teams 카드 제목.
 
     Returns:
         실제 Teams 전송을 시도했으면 True, 전송할 데이터가 없어 종료되면 False
     """
-    if not INSTAGRAM_ACCESS_TOKEN or not INSTAGRAM_USER_ID or not INSTAGRAM_TARGETS:
-        raise RuntimeError("INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_USER_ID, INSTAGRAM_TARGETS가 .env에 설정되어야 합니다.")
+    if instagram_targets is not None and len(instagram_targets) == 0:
+        print("  [Instagram] instagram_targets가 비어 있어 건너뜁니다.")
+        return False
+
+    targets = list(instagram_targets) if instagram_targets is not None else list(INSTAGRAM_TARGETS)
+
+    if not INSTAGRAM_ACCESS_TOKEN or not INSTAGRAM_USER_ID or not targets:
+        raise RuntimeError("INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_USER_ID, INSTAGRAM_TARGETS(또는 인자)가 필요합니다.")
 
     now = datetime.now(KST)
     if date_arg == "yesterday":
@@ -61,11 +77,11 @@ def run_instagram_daily_for_date(date_arg: str, save_keywords: bool = False) -> 
     print("=" * 50)
     print(f"  Instagram 일일 인사이트 ({target_date})")
     print("=" * 50)
-    print(f"  대상: {INSTAGRAM_TARGETS}")
+    print(f"  대상: {targets}")
     print()
 
     t0 = time.perf_counter()
-    merged, daily_df = fetch_posts_by_date(target_date)
+    merged, daily_df = fetch_posts_by_date(target_date, targets=targets)
     t_fetch = time.perf_counter() - t0
     print(f"  [소요] fetch_posts_by_date: {t_fetch:.1f}초")
 
@@ -186,14 +202,15 @@ def run_instagram_daily_for_date(date_arg: str, save_keywords: bool = False) -> 
         return False
 
     t0 = time.perf_counter()
-    ok = send_instagram_daily_insights(selected, insights)
+    hook = (teams_webhook_url or "").strip() or TEAMS_WEBHOOK_URL
+    ok = send_instagram_daily_insights(selected, insights, webhook_url=hook or None, title_override=title_override)
     t_send = time.perf_counter() - t0
     print(f"  [소요] send_instagram_daily_insights: {t_send:.1f}초")
 
     if ok:
         print("  Teams 전송 완료")
     else:
-        print("  Teams 전송 실패 (TEAMS_WEBHOOK_URL 확인)")
+        print("  Teams 전송 실패 (웹훅 URL 확인)")
 
     total = t_fetch + t_insights + t_pick + t_send
     summary = (

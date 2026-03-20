@@ -13,6 +13,7 @@
 | 목표 | 고객 리뷰 + 성과 데이터 분석 → 핵심 키워드 및 광고 카피 자동 생성 |
 | 핵심 가치 | 마케터의 리서치 공수 시간 단축 및 데이터 기반 소재 제작 |
 | 확장 | Instagram 경쟁사/인플루언서 일일 인사이트 파이프라인 |
+| 다른 디비전 적용 | [`docs/DIVISION_ONBOARDING.md`](docs/DIVISION_ONBOARDING.md) 참고 |
 
 ---
 
@@ -29,6 +30,7 @@ copy-keyword-automation/
 ├── .env / .env.example
 ├── sample.csv
 ├── docs/
+│   ├── DIVISION_ONBOARDING.md  # 다른 디비전(브랜드) 적용 시 필요 항목
 │   └── INSTAGRAM_PLAN.md
 ├── src/
 │   ├── config.py              # 환경변수
