@@ -4,25 +4,25 @@ overview: 브랜드별로 성공 카드(DEEP_LINK/WEBHOOK/NOTIFY)와 오류 알�
 todos:
   - id: t1_notifier_deep_link_param
     content: "`src/notifier.py`에서 deep_link/웹훅/notify/error를 인자로 받고 AdaptiveCard Action.OpenUrl에 주입하도록 시그니처 확장"
-    status: pending
+    status: completed
   - id: t2_brand_config_deep_link_field
     content: "`PIPELINE_BRANDS_JSON` 스키마에 브랜드별 deep_link 필드 추가 및 config loader 반영"
-    status: pending
+    status: completed
   - id: t3_run_instagram_deep_link_wire
     content: "`run_instagram_daily.py`에서 brand deep_link를 받아 `send_instagram_daily_insights(... deep_link=...)`로 전달"
-    status: pending
+    status: completed
   - id: t4_main_brand_success_and_error_routing
     content: "`main.py`에서 브랜드별 성공(리포트+notify) 및 catch된 오류를 브랜드 deep_link/웹훅으로 라우팅"
-    status: pending
+    status: completed
   - id: t5_dataloader_deterministic_review_id
     content: "`src/data_loader.py` normalize 단계에서 review_id/id 없을 때 deterministic stable hash 기반 review_id 생성으로 교체"
-    status: pending
+    status: completed
   - id: t6_brand_copy_persona_prompt_split
     content: "`src/copy_persona.py`/`src/copy_generator.py`에 brand_id 기반 프롬프트/법무 가이드 분기 추가 및 main 호출부에 brand_id 전달"
-    status: pending
+    status: completed
   - id: t7_two_brand_smoke_test
     content: "올더뮤/메노킨 2브랜드 로컬 스모크: (1) deep_link url 다름 (2) 오류 라우팅 (3) stable review_id (4) brand별 프롬프트 반영"
-    status: pending
+    status: completed
 isProject: false
 ---
 

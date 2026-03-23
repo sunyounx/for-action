@@ -72,8 +72,7 @@
 
 | 반영 위치 | 무엇을 정해 줄지 |
 |-----------|------------------|
-| [`src/copy_persona.py`](../src/copy_persona.py) | 제품 요약, 표시·광고 준수 라인, 타깃·톤앤무드 |
-| [`src/instagram_insights.py`](../src/instagram_insights.py) | 주목 게시물 선정 관점(`NOTABLE_POSTS_PROMPT`에 해당하는 브랜드·카테고리 한 줄) |
+| [`src/copy_persona.py`](../src/copy_persona.py) | 제품 요약·법무·톤 (`COPY_PERSONA_PROMPT_BY_BRAND` 등), 인스타 주목 게시물 문구 (`notable_posts_intro_for_brand` / `INSIGHT_LEGAL_GUIDE_BY_BRAND`) |
 | [`src/notifier.py`](../src/notifier.py) | Teams에 노출할 **페르소나 표시 이름**이 바뀌면 알려줘야 함 (`copy_generator` 결과 키와 맞춰야 함) |
 
 ---
@@ -101,7 +100,11 @@
 
 - 브랜드 순서대로 **인스타 일일 인사이트 → 해당 시트 리뷰 분석 → Teams** 가 반복됩니다.
 - 각 브랜드에 **`google_sheets_url`** 과 **`instagram_targets`**(계정명 쉼표)를 넣습니다.
-- **`teams_webhook_url`** / **`teams_webhook_url_notify`** 를 비우면 전역 `TEAMS_WEBHOOK_URL` / `TEAMS_WEBHOOK_URL_NOTIFY` 로 전송합니다.
+- **`teams_webhook_url`** / **`teams_webhook_url_notify`** / **`deep_link`** 를 JSON에 안 넣어도 됩니다. `.env`에 브랜드 `id`의 **대문자 접두어**로 넣으면 자동 병합됩니다.  
+  예: `id`가 `older` → `OLDER_WEBHOOK_URL`, `OLDER_WEBHOOK_URL_NOTIFY`, `OLDER_LABS_DEEP_LINK` / `menokin` → `MENOKIN_WEBHOOK_URL`, …  
+  (`{ID}_TEAMS_WEBHOOK_URL` 형식도 지원.) JSON에 값이 있으면 JSON이 우선이고, 비어 있을 때만 ENV가 채웁니다. 모두 없으면 전역 `TEAMS_WEBHOOK_URL` / `TEAMS_WEBHOOK_URL_NOTIFY` / `LABS_DEEP_LINK` 로 폴백.
+- JSON에 넣을 경우: **`deep_link`** / **`teams_deep_link`** / **`labs_deep_link`** (동일 의미).
+- 브랜드별 카피·법무 가이드는 [`src/copy_persona.py`](../src/copy_persona.py)의 `*_BY_BRAND` 딕셔너리에 `id` 키로 추가합니다.
 - JSON이 없으면 기존처럼 단일 `.env` 시트·인스타만 사용합니다.
 
 예시는 [`.env.example`](../.env.example) 주석 참고.

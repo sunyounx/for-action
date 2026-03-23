@@ -16,7 +16,13 @@ from src.data_loader import load_data, filter_by_date, summarize
 from src.preprocessor import preprocess
 from src.analyzer import run_analysis, extract_review_phrases, daily_unusual_keywords
 from src.copy_generator import generate_copies, extract_special_expressions
-from src.config import GOOGLE_SHEETS_WORKSHEET, PIPELINE_BRANDS, TEAMS_WEBHOOK_URL_NOTIFY
+from src.config import (
+    GOOGLE_SHEETS_WORKSHEET,
+    LABS_DEEP_LINK,
+    PIPELINE_BRANDS,
+    TEAMS_WEBHOOK_URL,
+    TEAMS_WEBHOOK_URL_NOTIFY,
+)
 from src.notifier import send_to_teams, send_error_to_teams, send_simple_notify
 from src import embedding_store
 from src.tfidf_corpus import reviews_tfidf_corpus_path, update_reviews_corpus
@@ -107,6 +113,15 @@ def _bootstrap_embeddings(full_df, today_df=None):
     embedding_store.bootstrap(phrases)
 
 
+def _brand_deep_link(brand: dict | None) -> str | None:
+    """브랜드 JSON의 deep_link 우선, 없으면 전역 LABS_DEEP_LINK."""
+    if brand:
+        s = (brand.get("deep_link") or "").strip()
+        if s:
+            return s
+    return (LABS_DEEP_LINK or "").strip() or None
+
+
 def _instagram_targets_for_brand(brand: dict | None):
     """None: .env INSTAGRAM_TARGETS 사용. dict이 targets 비어 있으면 인스타 스킵([])."""
     if brand is None:
@@ -137,6 +152,7 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
     brand_label = brand.get("name") if brand else None
     teams_link = (brand.get("teams_webhook_url") or "").strip() if brand else ""
     notify_link = (brand.get("teams_webhook_url_notify") or "").strip() if brand else ""
+    deep_link = _brand_deep_link(brand)
     r_corpus_path = reviews_tfidf_corpus_path(brand_id) if brand_id else None
 
     load_kw: dict = {"source": args.source, "force_refresh": args.force_refresh}
@@ -274,7 +290,7 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
         print("  Phase 3.5c: AI가 뽑은 인상적인 표현 (리뷰 전체)")
         print("=" * 50)
         t0 = time.perf_counter()
-        llm_expressions = extract_special_expressions(reviews=today_stories)
+        llm_expressions = extract_special_expressions(reviews=today_stories, brand_id=brand_id)
         print(f"  ⏱ {time.perf_counter() - t0:.1f}초")
         results["llm_expressions"] = llm_expressions
         for item in llm_expressions:
@@ -284,7 +300,7 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
 
         print()
         t0 = time.perf_counter()
-        copies = generate_copies(results)
+        copies = generate_copies(results, brand_id=brand_id)
         print(f"\n  ⏱ Phase 4 (AI 카피): {time.perf_counter() - t0:.1f}초")
 
     print()
@@ -294,6 +310,7 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
         copies,
         webhook_url=teams_link or None,
         brand_label=brand_label,
+        deep_link=deep_link,
     )
     print(f"  ⏱ Phase 5 (Teams): {time.perf_counter() - t0:.1f}초")
     notify_wh = (notify_link or TEAMS_WEBHOOK_URL_NOTIFY or "").strip()
@@ -305,6 +322,7 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
                 ok = send_simple_notify(
                     f"[{blabel}] 오늘의 키워드 & 카피 인사이트가 도착했습니다!",
                     webhook_url=notify_wh or None,
+                    deep_link=deep_link,
                 )
                 print("  [NOTIFY] 전송 완료" if ok else "  [NOTIFY] 전송 실패 (URL 또는 HTTP 확인)")
             except Exception as e:
@@ -353,14 +371,29 @@ def main():
                 print("\n" + "#" * 60)
                 print(f"### {brand['name']} ({brand['id']}) ###")
                 print("#" * 60)
-            if _run_brand_iteration(args, insta_date_arg, brand):
-                return
+            try:
+                if _run_brand_iteration(args, insta_date_arg, brand):
+                    return
+            except Exception as e:
+                print(f"\n[오류] 브랜드 실행 중 예외 발생:\n{traceback.format_exc()}")
+                bl = (brand.get("name") if brand else None) or None
+                err_wh = ((brand.get("teams_webhook_url") or "").strip() if brand else "") or None
+                send_error_to_teams(
+                    str(e),
+                    webhook_url=err_wh,
+                    deep_link=_brand_deep_link(brand),
+                    brand_label=bl,
+                )
 
         print(f"\n처리 완료. (총 {time.perf_counter() - total_start:.1f}초)")
 
     except Exception as e:
         print(f"\n[오류] 파이프라인 실행 중 예외 발생:\n{traceback.format_exc()}")
-        send_error_to_teams(str(e))
+        send_error_to_teams(
+            str(e),
+            webhook_url=(TEAMS_WEBHOOK_URL or "").strip() or None,
+            deep_link=_brand_deep_link(None),
+        )
         sys.exit(1)
 
 

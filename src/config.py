@@ -15,6 +15,61 @@ def _sanitize_brand_id(raw: str) -> str:
     return re.sub(r"[^a-zA-Z0-9_-]", "_", s)[:64]
 
 
+def _brand_env_token(brand_id: str) -> str:
+    """PIPELINE_BRANDS_JSON 의 id → .env 접두어 (대문자). 예: menokin → MENOKIN."""
+    return (brand_id or "").strip().upper()
+
+
+def _first_nonempty_env(*keys: str) -> str:
+    for k in keys:
+        v = (os.getenv(k) or "").strip()
+        if v:
+            return v
+    return ""
+
+
+def _merge_brand_teams_from_env(brand: dict) -> dict:
+    """JSON에 비어 있는 팀즈·딥링크만 .env 브랜드별 변수로 채웁니다.
+
+    브랜드 id가 `menokin`이면 (대소문자 무관, sanitize 후 대문자 토큰):
+      - MENOKIN_TEAMS_WEBHOOK_URL 또는 MENOKIN_WEBHOOK_URL
+      - MENOKIN_TEAMS_WEBHOOK_URL_NOTIFY 또는 MENOKIN_WEBHOOK_URL_NOTIFY
+      - MENOKIN_LABS_DEEP_LINK 또는 MENOKIN_DEEP_LINK 또는 MENOKIN_TEAMS_DEEP_LINK
+
+    `older` → OLDER_* 동일 규칙.
+    JSON 필드가 이미 있으면 그대로 우선(비어 있을 때만 .env 사용).
+    모두 없으면 전역 TEAMS_WEBHOOK_URL / TEAMS_WEBHOOK_URL_NOTIFY / LABS_DEEP_LINK (notifier·main 폴백).
+    """
+    token = _brand_env_token(brand["id"])
+    tw = (brand.get("teams_webhook_url") or "").strip()
+    twn = (brand.get("teams_webhook_url_notify") or "").strip()
+    dl = (brand.get("deep_link") or "").strip()
+
+    if not tw:
+        tw = _first_nonempty_env(
+            f"{token}_TEAMS_WEBHOOK_URL",
+            f"{token}_WEBHOOK_URL",
+        )
+    if not twn:
+        twn = _first_nonempty_env(
+            f"{token}_TEAMS_WEBHOOK_URL_NOTIFY",
+            f"{token}_WEBHOOK_URL_NOTIFY",
+        )
+    if not dl:
+        dl = _first_nonempty_env(
+            f"{token}_LABS_DEEP_LINK",
+            f"{token}_DEEP_LINK",
+            f"{token}_TEAMS_DEEP_LINK",
+        )
+
+    return {
+        **brand,
+        "teams_webhook_url": tw,
+        "teams_webhook_url_notify": twn,
+        "deep_link": dl,
+    }
+
+
 def load_pipeline_brands():
     """멀티 브랜드 파이프라인 설정. 비어 있으면 단일 브랜드(.env 기본값만 사용).
 
@@ -23,10 +78,17 @@ def load_pipeline_brands():
       {"id":"older","name":"올더뮤","google_sheets_url":"https://docs.google.com/...",
        "google_sheets_worksheet":"시트1","instagram_targets":"acc1,acc2",
        "teams_webhook_url":"https://outlook.office.com/webhook/...",
-       "teams_webhook_url_notify":"..."},
+       "teams_webhook_url_notify":"...",
+       "deep_link":"https://teams.microsoft.com/l/channel/..."},
       {"id":"menokin","name":"메노킨",...}
     ]
-    teams_* 생략 시 전역 TEAMS_WEBHOOK_URL / NOTIFY 사용.
+
+    Teams 웹훅·딥링크는 JSON에 넣지 않고 .env 만 써도 됩니다 (id 대문자 접두어):
+      OLDER_WEBHOOK_URL, OLDER_WEBHOOK_URL_NOTIFY, OLDER_LABS_DEEP_LINK,
+      MENOKIN_WEBHOOK_URL, MENOKIN_WEBHOOK_URL_NOTIFY, MENOKIN_LABS_DEEP_LINK
+    (또는 TEAMS_WEBHOOK_URL 이 포함된 이름 — _merge_brand_teams_from_env 참고)
+
+    JSON에 값이 있으면 JSON 우선, 비어 있으면 위 브랜드별 ENV → 그다음 전역 TEAMS_* / LABS_DEEP_LINK.
     instagram_targets 생략·빈 문자열이면 해당 브랜드 인스타 단계는 건너뜀.
     """
     raw = os.getenv("PIPELINE_BRANDS_JSON", "").strip()
@@ -51,16 +113,23 @@ def load_pipeline_brands():
         ig = (item.get("instagram_targets") or "").strip()
         tw = (item.get("teams_webhook_url") or "").strip()
         twn = (item.get("teams_webhook_url_notify") or "").strip()
+        dl = (
+            (item.get("deep_link") or item.get("teams_deep_link") or item.get("labs_deep_link") or "")
+            .strip()
+        )
         out.append(
-            {
-                "id": bid,
-                "name": name or bid,
-                "google_sheets_url": url,
-                "google_sheets_worksheet": ws,
-                "instagram_targets": ig,
-                "teams_webhook_url": tw,
-                "teams_webhook_url_notify": twn,
-            }
+            _merge_brand_teams_from_env(
+                {
+                    "id": bid,
+                    "name": name or bid,
+                    "google_sheets_url": url,
+                    "google_sheets_worksheet": ws,
+                    "instagram_targets": ig,
+                    "teams_webhook_url": tw,
+                    "teams_webhook_url_notify": twn,
+                    "deep_link": dl,
+                }
+            )
         )
     return out
 

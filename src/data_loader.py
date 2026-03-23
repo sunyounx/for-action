@@ -1,3 +1,4 @@
+import hashlib
 import json
 import time
 from datetime import datetime
@@ -61,18 +62,38 @@ def normalize_review_sheet_columns(df: pd.DataFrame) -> pd.DataFrame:
     _rename_if_needed("date", ("Date_", "DATE", "날짜", "작성일", "review_date"))
     _rename_if_needed("감정 분석", _EMOTION_ALIASES)
 
-    synth_ids = [f"__row_{i}" for i in range(len(out))]
     for col in REQUIRED_COLUMNS:
         if col in out.columns:
             continue
+        if col in ("id", "review_id"):
+            continue
         if col in ("date", "created_at"):
             out[col] = pd.NaT
-        elif col in ("id", "review_id"):
-            out[col] = synth_ids
         elif col == "감정 분석":
             out[col] = "미분류"
         else:
             out[col] = ""
+
+    if "id" not in out.columns or "review_id" not in out.columns:
+        # MENOKIN 등 review_id 컬럼 없음: 행 단위 deterministic id (corpus dedupe·일간 분리 안정화)
+        def _stable_row_id(i: int) -> str:
+            r = out.iloc[i]
+            key = "|".join(
+                [
+                    str(r.get("product_id", "") or ""),
+                    str(r.get("content", "") or "")[:4000],
+                    str(r.get("date", "") or ""),
+                    str(r.get("product_name", "") or ""),
+                    str(r.get("감정 분석", "") or ""),
+                ]
+            ).encode("utf-8")
+            return "rev_" + hashlib.sha256(key).hexdigest()[:32]
+
+        stable = [_stable_row_id(i) for i in range(len(out))]
+        if "id" not in out.columns:
+            out["id"] = stable
+        if "review_id" not in out.columns:
+            out["review_id"] = stable
 
     return out
 

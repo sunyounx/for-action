@@ -44,15 +44,40 @@ jobs:
           echo "${{ secrets.GOOGLE_CREDENTIALS_JSON }}" | base64 -d > credentials/service_account.json
 
       # Repository secret `ENV`에 로컬 .env 전체(멀티라인)를 붙여 넣음
+      # heredoc/echo는 들여쓰기·% 문자·줄바꿈에서 깨지기 쉬움 → Python으로 그대로 기록
       - name: Create .env from ENV secret
         env:
           ENV_CONTENTS: ${{ secrets.ENV }}
         run: |
-          if [ -z "$ENV_CONTENTS" ]; then
-            echo "secrets.ENV is empty — add the full .env in GitHub Actions secrets."
-            exit 1
-          fi
-          echo "$ENV_CONTENTS" > .env
+          python3 << 'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          raw = os.environ.get("ENV_CONTENTS", "")
+          if not raw.strip():
+              raise SystemExit(
+                  "secrets.ENV is empty — paste full .env into GitHub Actions secret ENV."
+              )
+
+          # 줄 끝 공백만 정리(키 앞에 스페이스가 붙는 일 방지)
+          lines = [ln.rstrip() for ln in raw.splitlines()]
+          text = "\n".join(lines)
+          if text and not text.endswith("\n"):
+              text += "\n"
+
+          Path(".env").write_text(text, encoding="utf-8")
+
+          # 값은 찍지 않고, 시트 소스 키 존재만 검사
+          has_url = re.search(r"(?m)^GOOGLE_SHEETS_URL\s*=", text)
+          has_brands = re.search(r"(?m)^PIPELINE_BRANDS_JSON\s*=", text)
+          if not has_url and not has_brands:
+              raise SystemExit(
+                  ".env에 GOOGLE_SHEETS_URL= 또는 PIPELINE_BRANDS_JSON= 이 없습니다. "
+                  "주석(#) 처리·오타·빈 시크릿을 확인하세요."
+              )
+          print(".env ok:", len(text), "chars")
+          PY
 
       - name: Run analysis
         run: python main.py --source sheets

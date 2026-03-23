@@ -38,6 +38,8 @@ def run_instagram_daily_for_date(
     instagram_targets: list[str] | None = None,
     teams_webhook_url: str | None = None,
     title_override: str | None = None,
+    deep_link: str | None = None,
+    brand_id: str | None = None,
 ) -> bool:
     """Instagram 일일 인사이트를 지정 날짜로 실행합니다.
 
@@ -50,6 +52,8 @@ def run_instagram_daily_for_date(
         instagram_targets: 브랜드별 계정 목록. None이면 .env의 INSTAGRAM_TARGETS. 빈 리스트면 인스타 단계 스킵.
         teams_webhook_url: 브랜드별 웹훅. None이면 TEAMS_WEBHOOK_URL.
         title_override: Teams 카드 제목.
+        deep_link: Teams 카드 '채널로 이동' 버튼 URL. None이면 전역 LABS_DEEP_LINK.
+        brand_id: 주목 영상 선정 등 Gemini 프롬프트 브랜드 분기(PIPELINE id).
 
     Returns:
         실제 Teams 전송을 시도했으면 True, 전송할 데이터가 없어 종료되면 False
@@ -93,7 +97,9 @@ def run_instagram_daily_for_date(
     print("  인사이트 추출 중...")
     t0 = time.perf_counter()
     keyword_top_n = None if save_keywords else 15  # None = 전체 키워드
-    insights = extract_insights_for_posts(daily_df, keyword_top_n=keyword_top_n)
+    insights = extract_insights_for_posts(
+        daily_df, keyword_top_n=keyword_top_n, brand_id=brand_id
+    )
     t_insights = time.perf_counter() - t0
     has_keywords = insights.get("keywords") is not None and not insights.get("keywords").empty
     has_notable = insights.get("notable") is not None and not insights.get("notable").empty
@@ -203,7 +209,13 @@ def run_instagram_daily_for_date(
 
     t0 = time.perf_counter()
     hook = (teams_webhook_url or "").strip() or TEAMS_WEBHOOK_URL
-    ok = send_instagram_daily_insights(selected, insights, webhook_url=hook or None, title_override=title_override)
+    ok = send_instagram_daily_insights(
+        selected,
+        insights,
+        webhook_url=hook or None,
+        title_override=title_override,
+        deep_link=deep_link,
+    )
     t_send = time.perf_counter() - t0
     print(f"  [소요] send_instagram_daily_insights: {t_send:.1f}초")
 

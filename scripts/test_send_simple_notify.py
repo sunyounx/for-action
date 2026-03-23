@@ -76,6 +76,11 @@ def main() -> None:
         help="Teams로 전송하지 않고 페이로드 검수만 합니다.",
     )
     parser.add_argument(
+        "--deep-link",
+        default="",
+        help="검수 시 기대하는 채널 URL (미지정 시 .env LABS_DEEP_LINK와 동일하게 검사).",
+    )
+    parser.add_argument(
         "--require-labs-link",
         action="store_true",
         help=".env에 LABS_DEEP_LINK가 없으면 종료 코드 1 (버튼 테스트용).",
@@ -87,12 +92,13 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    expected = (LABS_DEEP_LINK or "").strip()
-    if args.require_labs_link and not expected:
+    expected = (args.deep_link or "").strip() or (LABS_DEEP_LINK or "").strip()
+    if args.require_labs_link and not (LABS_DEEP_LINK or "").strip():
         print("[FAIL] --require-labs-link 인데 LABS_DEEP_LINK가 비어 있습니다.")
         sys.exit(1)
 
-    payload = build_simple_notify_payload(args.message)
+    explicit_dl = (args.deep_link or "").strip() or None
+    payload = build_simple_notify_payload(args.message, deep_link=explicit_dl)
     audit_ok, audit_lines = _audit_channel_button(payload, expected)
     for line in audit_lines:
         print(line)
@@ -111,7 +117,7 @@ def main() -> None:
         sys.exit(0)
 
     url = (args.url or "").strip() or None
-    ok = send_simple_notify(args.message, webhook_url=url)
+    ok = send_simple_notify(args.message, webhook_url=url, deep_link=explicit_dl)
     if ok:
         print("[OK] send_simple_notify HTTP 성공 (200/202) — Teams에서 버튼 노출 여부 확인")
         sys.exit(0)

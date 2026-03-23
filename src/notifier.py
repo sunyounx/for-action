@@ -7,9 +7,17 @@ import requests
 from src.config import LABS_DEEP_LINK, TEAMS_WEBHOOK_URL, TEAMS_WEBHOOK_URL_NOTIFY
 
 
-def _apply_labs_channel_actions(card_content: dict) -> dict:
-    """LABS_DEEP_LINK가 있으면 Adaptive Card에 채널 이동 버튼을 붙입니다."""
-    link = (LABS_DEEP_LINK or "").strip()
+def _effective_deep_link(explicit: str | None) -> str:
+    """브랜드별 deep_link 우선, 없으면 전역 LABS_DEEP_LINK."""
+    s = (explicit or "").strip()
+    if s:
+        return s
+    return (LABS_DEEP_LINK or "").strip()
+
+
+def _apply_labs_channel_actions(card_content: dict, deep_link: str | None = None) -> dict:
+    """deep_link 또는 LABS_DEEP_LINK가 있으면 Adaptive Card에 채널 이동 버튼을 붙입니다."""
+    link = _effective_deep_link(deep_link)
     if not link:
         return card_content
     out = dict(card_content)
@@ -38,7 +46,12 @@ def _section(title, items, icon="▪"):
     }
 
 
-def _build_message(analysis_results, copies=None, brand_label: str | None = None):
+def _build_message(
+    analysis_results,
+    copies=None,
+    brand_label: str | None = None,
+    deep_link: str | None = None,
+):
     """분석 결과를 Teams Adaptive Card 형식으로 구성합니다."""
     today = datetime.now().strftime("%Y-%m-%d")
     title = (
@@ -174,7 +187,8 @@ def _build_message(analysis_results, copies=None, brand_label: str | None = None
             "type": "AdaptiveCard",
             "version": "1.4",
             "body": body,
-        }
+        },
+        deep_link=deep_link,
     )
     card = {
         "type": "message",
@@ -189,7 +203,12 @@ def _build_message(analysis_results, copies=None, brand_label: str | None = None
     return card
 
 
-def send_instagram_new_posts(new_posts_df, webhook_url=None, title_override=None):
+def send_instagram_new_posts(
+    new_posts_df,
+    webhook_url=None,
+    title_override=None,
+    deep_link: str | None = None,
+):
     """인스타그램 신규 게시물을 Teams로 전송합니다."""
     url = webhook_url or TEAMS_WEBHOOK_URL
     if not url or new_posts_df.empty:
@@ -247,7 +266,8 @@ def send_instagram_new_posts(new_posts_df, webhook_url=None, title_override=None
             "type": "AdaptiveCard",
             "version": "1.4",
             "body": body,
-        }
+        },
+        deep_link=deep_link,
     )
     card = {
         "type": "message",
@@ -264,7 +284,13 @@ def send_instagram_new_posts(new_posts_df, webhook_url=None, title_override=None
         return False
 
 
-def send_instagram_daily_insights(posts_df, insights: dict, webhook_url=None, title_override=None):
+def send_instagram_daily_insights(
+    posts_df,
+    insights: dict,
+    webhook_url=None,
+    title_override=None,
+    deep_link: str | None = None,
+):
     """인스타그램 일일 인사이트: 트렌드 키워드 + 주목할 만한 영상 → Teams 전송."""
     url = webhook_url or TEAMS_WEBHOOK_URL
     if not url:
@@ -342,7 +368,8 @@ def send_instagram_daily_insights(posts_df, insights: dict, webhook_url=None, ti
             "type": "AdaptiveCard",
             "version": "1.4",
             "body": body,
-        }
+        },
+        deep_link=deep_link,
     )
     card = {
         "type": "message",
@@ -359,12 +386,24 @@ def send_instagram_daily_insights(posts_df, insights: dict, webhook_url=None, ti
         return False
 
 
-def send_error_to_teams(error_message):
-    """파이프라인 오류 발생 시 Teams에 알림을 보냅니다."""
-    if not TEAMS_WEBHOOK_URL:
+def send_error_to_teams(
+    error_message: str,
+    *,
+    webhook_url: str | None = None,
+    deep_link: str | None = None,
+    brand_label: str | None = None,
+) -> bool:
+    """파이프라인 오류 발생 시 Teams에 알림을 보냅니다. 브랜드별 웹훅·딥링크 지원."""
+    url = (webhook_url or "").strip() or TEAMS_WEBHOOK_URL
+    if not url:
         return False
 
     today = datetime.now().strftime("%Y-%m-%d %H:%M")
+    title = (
+        f"[오류] {brand_label} · 키워드 자동화 실패 ({today})"
+        if (brand_label or "").strip()
+        else f"[오류] 키워드 자동화 실패 ({today})"
+    )
     inner = _apply_labs_channel_actions(
         {
             "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
@@ -375,7 +414,7 @@ def send_error_to_teams(error_message):
                     "type": "TextBlock",
                     "size": "Large",
                     "weight": "Bolder",
-                    "text": f"[오류] 키워드 자동화 실패 ({today})",
+                    "text": title,
                     "color": "Attention",
                 },
                 {
@@ -384,7 +423,8 @@ def send_error_to_teams(error_message):
                     "wrap": True,
                 },
             ],
-        }
+        },
+        deep_link=deep_link,
     )
     card = {
         "type": "message",
@@ -398,7 +438,7 @@ def send_error_to_teams(error_message):
 
     try:
         requests.post(
-            TEAMS_WEBHOOK_URL,
+            url,
             data=json.dumps(card),
             headers={"Content-Type": "application/json"},
             timeout=30,
@@ -409,7 +449,7 @@ def send_error_to_teams(error_message):
     return True
 
 
-def build_simple_notify_payload(text: str) -> dict:
+def build_simple_notify_payload(text: str, deep_link: str | None = None) -> dict:
     """send_simple_notify와 동일한 Teams message+AdaptiveCard 페이로드를 만듭니다 (전송 없음)."""
     inner = _apply_labs_channel_actions(
         {
@@ -419,7 +459,8 @@ def build_simple_notify_payload(text: str) -> dict:
             "body": [
                 {"type": "TextBlock", "text": text, "wrap": True, "weight": "Bolder"},
             ],
-        }
+        },
+        deep_link=deep_link,
     )
     return {
         "type": "message",
@@ -433,23 +474,31 @@ def build_simple_notify_payload(text: str) -> dict:
     }
 
 
-def send_simple_notify(text: str, webhook_url: str | None = None) -> bool:
+def send_simple_notify(
+    text: str,
+    webhook_url: str | None = None,
+    deep_link: str | None = None,
+) -> bool:
     url = (webhook_url or TEAMS_WEBHOOK_URL_NOTIFY or "").strip()
     if not url:
         return False
 
-    payload = build_simple_notify_payload(text)
+    payload = build_simple_notify_payload(text, deep_link=deep_link)
 
     try:
         r = requests.post(url, json=payload, timeout=20)
-        print(f"STATUS: {r.status_code}")   # 추가
-        print(f"BODY: {r.text[:300]}")       # 추가
         return r.status_code in (200, 202)
-    except Exception as e:
-        print(f"예외: {e}")
+    except Exception:
         return False
 
-def send_to_teams(analysis_results, copies=None, webhook_url: str | None = None, brand_label: str | None = None):
+
+def send_to_teams(
+    analysis_results,
+    copies=None,
+    webhook_url: str | None = None,
+    brand_label: str | None = None,
+    deep_link: str | None = None,
+):
     """분석 결과를 Teams 채널에 전송합니다."""
     url = (webhook_url or "").strip() or TEAMS_WEBHOOK_URL
     if not url:
@@ -460,7 +509,12 @@ def send_to_teams(analysis_results, copies=None, webhook_url: str | None = None,
     print("  Phase 5: Teams 알림 전송")
     print("=" * 50)
 
-    card = _build_message(analysis_results, copies, brand_label=brand_label)
+    card = _build_message(
+        analysis_results,
+        copies,
+        brand_label=brand_label,
+        deep_link=deep_link,
+    )
 
     try:
         response = requests.post(

@@ -1,6 +1,7 @@
 import hashlib
 import os
 import pickle
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -606,8 +607,50 @@ def daily_unusual_keywords(today_df, historical_df, top_n=10, reviews_corpus_pat
     return result_df
 
 
+def _safe_wordcloud_filename_stem(label: str, max_stem: int = 72) -> str:
+    """감정 라벨이 긴 API 에러 문자열 등일 때 파일명이 ENAMETOOLONG 나지 않게.
+
+    시트 `감정 분석`에 OpenAI 401 본문이 그대로 들어간 경우 등.
+    """
+    raw = str(label).strip() or "empty"
+    suspicious = (
+        len(raw) > max_stem
+        or "Error code:" in raw
+        or "sk-proj-" in raw
+        or "openai.com" in raw.lower()
+        or "invalid_request_error" in raw
+        or "Incorrect API key" in raw
+    )
+    if suspicious:
+        h = hashlib.sha256(raw.encode("utf-8", errors="replace")).hexdigest()[:12]
+        return f"hash_{h}"
+    safe = re.sub(r"[^\w\-가-힣]+", "_", raw, flags=re.UNICODE)
+    safe = safe.strip("_")[:max_stem] or "sentiment"
+    return safe
+
+
+def _truncate_title(title: str, max_len: int = 80) -> str:
+    t = str(title).replace("\n", " ")
+    return t if len(t) <= max_len else t[: max_len - 3] + "..."
+
+
+def _clamp_png_filename(filename: str, max_component: int = 180) -> str:
+    """Linux 등에서 파일명 구성요소 길이 제한(ENAMETOOLONG) 방지.
+
+    호출부에서 긴 감정 라벨을 그대로 쓰는 옛 코드가 있어도 여기서 막음.
+    """
+    name = os.path.basename(str(filename).strip().replace("\\", "/")) or "wordcloud.png"
+    if not name.lower().endswith(".png"):
+        name = f"{name}.png"
+    if len(name) <= max_component:
+        return name
+    h = hashlib.sha256(name.encode("utf-8", errors="replace")).hexdigest()[:16]
+    return f"wc_{h}.png"
+
+
 def generate_wordcloud(df, filename="wordcloud_all.png", title="전체 리뷰"):
     """WordCloud 생성 및 저장."""
+    filename = _clamp_png_filename(filename)
     all_keywords = []
     for content in df["content"]:
         all_keywords.extend(extract_keywords(content))
@@ -632,7 +675,7 @@ def generate_wordcloud(df, filename="wordcloud_all.png", title="전체 리뷰"):
     plt.figure(figsize=(12, 6))
     plt.imshow(wc, interpolation="bilinear")
     plt.axis("off")
-    plt.title(title, fontsize=16)
+    plt.title(_truncate_title(title), fontsize=16)
     plt.tight_layout()
     plt.savefig(str(path), dpi=150, bbox_inches="tight")
     plt.close()
@@ -665,11 +708,11 @@ def run_analysis(df, corpus_brand_id: str | None = None):
     for sentiment in df["감정 분석"].unique():
         subset = df[df["감정 분석"] == sentiment]
         if len(subset) >= 3:
-            safe_name = sentiment.replace(" ", "_")
+            stem = _safe_wordcloud_filename_stem(sentiment)
             generate_wordcloud(
                 subset,
-                f"wordcloud_{safe_name}.png",
-                f"{sentiment} 리뷰 키워드",
+                f"wordcloud_{stem}.png",
+                f"{_truncate_title(sentiment)} 리뷰 키워드",
             )
 
     return {

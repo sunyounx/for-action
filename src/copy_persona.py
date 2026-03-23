@@ -46,3 +46,114 @@ INSIGHT_LEGAL_GUIDE = """
 - 요약 시 보습·미백·재생·효능 등 기능성 표현은 제외하고, 허용 범위(생기, 빛, 리듬, 감성적 표현) 위주로 추출하세요.
 - 일반식품을 건강기능식품/의약품으로 오인하게 하는 표현은 사용하지 마세요.
 """
+
+# ---------------------------------------------------------------------------
+# 브랜드별 오버라이드 (PIPELINE_BRANDS_JSON 의 id 와 매칭, 소문자·sanitize 후 키)
+# ---------------------------------------------------------------------------
+
+MENOKIN_PRODUCT_INFO = """
+[ 제품 정보 ]
+- 브랜드: 메노킨 (뷰티/스킨케어)
+- 카테고리: 화장품(일반·기초 케어 등 실제 라인에 맞게 조정)
+- 톤: 데일리 루틴·사용감·무드 중심 서술(효능 과장 없이)
+"""
+
+MENOKIN_LEGAL_GUIDELINES = """
+[ 법규 준수 가이드라인 - 화장품 표시·광고 (요약) ]
+- 의약품으로 오인될 치료·개선 효과 표현, 미검증 효능·과장 표현을 쓰지 마세요.
+- 허가·신고 범위를 벗어난 기능성(미백·주름·기미 등)을 단정적으로 약속하지 마세요.
+- 사용감, 루틴, 분위기, 감성적 표현 위주로 작성하세요.
+"""
+
+MENOKIN_TONE_MOOD = """
+[ Tone & Mood ]
+- 자기관리와 일상 속 작은 루틴에 대한 편안함·신뢰를 전달하세요.
+- 과장된 변화 약속보다는 정제되고 성숙한 톤을 유지하세요.
+"""
+
+COPY_PERSONA_PROMPT_BY_BRAND: dict[str, str] = {
+    "menokin": f"""당신은 대한민국 화장품 표시·광고 관련 규정을 숙지한 베테랑 카피라이터입니다.
+일반 화장품을 의약품이나 허위·과장 광고로 오인하지 않도록 하면서, 타겟 고객의 감성을 자극하는 세련된 카피를 작성합니다.
+{MENOKIN_PRODUCT_INFO}
+{MENOKIN_LEGAL_GUIDELINES}
+{MENOKIN_TONE_MOOD}
+""",
+}
+
+EXTRACT_LEGAL_GUIDE_BY_BRAND: dict[str, str] = {
+    "menokin": """
+[ 화장품 표시·광고 준수 ]
+- 치료·개선·효능을 단정하는 표현, 의약품 오인 소지가 있는 문장은 제외하세요.
+- 사용감, 향, 텍스처, 루틴, 패키지·배송 경험 등 안전한 소구 위주로 선정하세요.
+""",
+}
+
+INSIGHT_LEGAL_GUIDE_BY_BRAND: dict[str, str] = {
+    "menokin": """
+[ 화장품 표시·광고 준수 ]
+- 요약 시 의약품 효능·과장된 기능성 표현은 제외하고, 사용감·루틴·감성적 표현 위주로 다루세요.
+""",
+}
+
+
+def copy_persona_prompt_for_brand(brand_id: str | None) -> str:
+    if brand_id and brand_id in COPY_PERSONA_PROMPT_BY_BRAND:
+        return COPY_PERSONA_PROMPT_BY_BRAND[brand_id]
+    return COPY_PERSONA_PROMPT
+
+
+def extract_legal_guide_for_brand(brand_id: str | None) -> str:
+    if brand_id and brand_id in EXTRACT_LEGAL_GUIDE_BY_BRAND:
+        return EXTRACT_LEGAL_GUIDE_BY_BRAND[brand_id]
+    return EXTRACT_LEGAL_GUIDE
+
+
+def insight_legal_guide_for_brand(brand_id: str | None) -> str:
+    if brand_id and brand_id in INSIGHT_LEGAL_GUIDE_BY_BRAND:
+        return INSIGHT_LEGAL_GUIDE_BY_BRAND[brand_id]
+    return INSIGHT_LEGAL_GUIDE
+
+
+def notable_posts_intro_for_brand(brand_id: str | None) -> str:
+    if brand_id == "menokin":
+        return (
+            "메노킨 뷰티/스킨케어 브랜드 퍼포먼스 마케터 관점에서, "
+            "아래 인스타그램 게시물 중 주목할 만한 3~5개를 골라주세요."
+        )
+    return (
+        "올더뮤 뮤신(일반식품) 퍼포먼스 마케터 관점에서, "
+        "아래 인스타그램 게시물 중 주목할 만한 3~5개를 골라주세요."
+    )
+
+
+def notable_posts_exclusion_footer_for_brand(brand_id: str | None) -> str:
+    if brand_id == "menokin":
+        return (
+            "화장품 표시·광고상 의약품 오인·효능 과장 소지가 있는 게시물은 제외하세요."
+        )
+    return "식품법 위반 소지(기능성·효능 직접 표현)가 있는 게시물은 제외하세요."
+
+
+def build_notable_posts_prompt(brand_id: str | None) -> str:
+    """`{posts_text}` 자리에 게시물 목록을 넣어 `.format(posts_text=...)` 로 사용."""
+    intro = notable_posts_intro_for_brand(brand_id)
+    legal = insight_legal_guide_for_brand(brand_id)
+    footer = notable_posts_exclusion_footer_for_brand(brand_id)
+    return f"""{intro}
+{legal}
+각 게시물에 대해:
+1. permalink (URL)
+2. 주목할 만한 이유 (1~2문장, 퍼포먼스 마케팅 활용 가치)
+
+형식:
+- [URL] 이유
+- [URL] 이유
+...
+
+{footer}
+
+---
+게시물 목록:
+{{posts_text}}
+---
+"""

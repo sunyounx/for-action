@@ -10,7 +10,7 @@ import google.generativeai as genai
 import pandas as pd
 
 from src.config import BASE_DIR, GEMINI_API_KEY, FFMPEG_PATH, INSTAGRAM_VIDEO_MODE
-from src.copy_persona import INSIGHT_LEGAL_GUIDE
+from src.copy_persona import build_notable_posts_prompt
 from src.instagram_keywords import compute_tfidf_keywords
 from src.subtitle_extractor import extract_subtitles_from_video, extract_text_from_image
 
@@ -52,25 +52,6 @@ VIDEO_TEXT_PROMPT = """이 영상에서 다음을 추출해 주세요:
 
 [화면 텍스트]
 (화면에 보이는 텍스트들)
-"""
-
-NOTABLE_POSTS_PROMPT = """올더뮤 뮤신(일반식품) 퍼포먼스 마케터 관점에서, 아래 인스타그램 게시물 중 주목할 만한 3~5개를 골라주세요.
-""" + INSIGHT_LEGAL_GUIDE + """
-각 게시물에 대해:
-1. permalink (URL)
-2. 주목할 만한 이유 (1~2문장, 퍼포먼스 마케팅 활용 가치)
-
-형식:
-- [URL] 이유
-- [URL] 이유
-...
-
-식품법 위반 소지(기능성·효능 직접 표현)가 있는 게시물은 제외하세요.
-
----
-게시물 목록:
-{posts_text}
----
 """
 
 TREND_EXPRESSIONS_PROMPT = """아래는 인스타그램 게시물에서 추출한 텍스트(캡션·전사·OCR)입니다.
@@ -247,7 +228,11 @@ def extract_content_for_all_posts(posts_df: pd.DataFrame, max_workers: int = 3) 
     return df
 
 
-def pick_notable_posts(posts_df: pd.DataFrame, top_n: int = 5) -> pd.DataFrame:
+def pick_notable_posts(
+    posts_df: pd.DataFrame,
+    top_n: int = 5,
+    brand_id: str | None = None,
+) -> pd.DataFrame:
     """Gemini으로 주목할 만한 게시물 3~5개 추출 (permalink + 이유)."""
     if posts_df.empty or len(posts_df) < 2:
         return pd.DataFrame()
@@ -264,7 +249,7 @@ def pick_notable_posts(posts_df: pd.DataFrame, top_n: int = 5) -> pd.DataFrame:
         lines.append(f"- [{permalink}] @{account} | {media_type} | ♥{like_count} 💬{comments_count}\n  캡션: {caption}\n  내용: {content}")
 
     posts_text = "\n\n".join(lines)
-    prompt = NOTABLE_POSTS_PROMPT.format(posts_text=posts_text[:6000])
+    prompt = build_notable_posts_prompt(brand_id).format(posts_text=posts_text[:6000])
     result = _call_gemini(prompt, label="주목 영상 선정")
     if not result:
         return pd.DataFrame()
@@ -357,7 +342,11 @@ def verify_trend_expressions_against_texts(
     return enriched
 
 
-def build_insights(posts_df: pd.DataFrame, keyword_top_n: int | None = 15) -> tuple:
+def build_insights(
+    posts_df: pd.DataFrame,
+    keyword_top_n: int | None = 15,
+    brand_id: str | None = None,
+) -> tuple:
     """TF-IDF 키워드 + 주목할 만한 영상 + 트렌드 어구 생성.
     트렌드 어구는 수집 텍스트 대조로 verified/source_snippet이 붙음.
 
@@ -406,7 +395,7 @@ def build_insights(posts_df: pd.DataFrame, keyword_top_n: int | None = 15) -> tu
 
     t0 = time.perf_counter()
     print("  [3/4] 주목할 만한 영상 선정 중...")
-    notable_df = pick_notable_posts(df_with_content, top_n=5)
+    notable_df = pick_notable_posts(df_with_content, top_n=5, brand_id=brand_id)
     t_notable = time.perf_counter() - t0
     if not notable_df.empty:
         print(f"  주목 영상 {len(notable_df)}건")
@@ -432,7 +421,11 @@ def build_insights(posts_df: pd.DataFrame, keyword_top_n: int | None = 15) -> tu
 
 
 # 하위 호환: 기존 run_instagram_daily에서 사용
-def extract_insights_for_posts(posts_df: pd.DataFrame, keyword_top_n: int | None = 15) -> dict:
+def extract_insights_for_posts(
+    posts_df: pd.DataFrame,
+    keyword_top_n: int | None = 15,
+    brand_id: str | None = None,
+) -> dict:
     """신규: keywords_df + notable_df + keywords_per_post + trend_expressions + scripted_texts_count + content_text_by_media_id 반환."""
     (
         keywords_df,
@@ -442,7 +435,7 @@ def extract_insights_for_posts(posts_df: pd.DataFrame, keyword_top_n: int | None
         scripted_texts_count,
         content_text_by_media_id,
     ) = build_insights(
-        posts_df, keyword_top_n=keyword_top_n
+        posts_df, keyword_top_n=keyword_top_n, brand_id=brand_id
     )
     return {
         "keywords": keywords_df,

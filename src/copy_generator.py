@@ -4,7 +4,7 @@ import google.generativeai as genai
 import pandas as pd
 
 from src.config import GEMINI_API_KEY
-from src.copy_persona import COPY_PERSONA_PROMPT, EXTRACT_LEGAL_GUIDE
+from src.copy_persona import copy_persona_prompt_for_brand, extract_legal_guide_for_brand
 
 genai.configure(api_key=GEMINI_API_KEY)
 model = genai.GenerativeModel("gemini-2.5-flash")
@@ -38,7 +38,13 @@ def _call_gemini(prompt, label="Gemini"):
     return None
 
 
-def extract_special_expressions(df=None, phrases=None, reviews=None, top_n=10):
+def extract_special_expressions(
+    df=None,
+    phrases=None,
+    reviews=None,
+    top_n=10,
+    brand_id: str | None = None,
+):
     """[API 호출 1/2] 어구 또는 리뷰 전체에서 광고에 쓸 만한 인상적인 표현을 선택합니다.
 
     - reviews: 리뷰 전체 텍스트 리스트 (신규, 테스트용)
@@ -46,6 +52,7 @@ def extract_special_expressions(df=None, phrases=None, reviews=None, top_n=10):
     - df: phrases 없을 때 extract_review_phrases로 추출
     """
     # [신규] 리뷰 전체 기반
+    legal_guide = extract_legal_guide_for_brand(brand_id)
     if reviews is not None:
         if not reviews:
             return []
@@ -53,7 +60,7 @@ def extract_special_expressions(df=None, phrases=None, reviews=None, top_n=10):
         n_items = len(reviews[:80])
         prompt = f"""아래는 뷰티/건강기능식품 고객 리뷰 {n_items}개입니다.
 각 리뷰에서 광고 카피 소재로 활용할 수 있는, 인상적이고 독특한 표현(문장 또는 구)을 추출해 최대 {top_n}개 골라주세요.
-{EXTRACT_LEGAL_GUIDE}
+{legal_guide}
 선정 기준:
 - "좋아요", "맛있어요", "배송 빨라요", "효과 좋아요" 같은 뻔한 표현은 반드시 제외
 - 구체적 경험 묘사 (Before→After 변화, 신체 부위 구체 언급)
@@ -96,7 +103,7 @@ def extract_special_expressions(df=None, phrases=None, reviews=None, top_n=10):
     n_phrases = len(phrases[:150])
     prompt = f"""아래는 뷰티/건강기능식품 고객 리뷰에서 추출한 어구 {n_phrases}개입니다.
 이 중에서 광고 카피 소재로 활용할 수 있는, 인상적이고 독특한 표현을 최대 {top_n}개 골라주세요.
-{EXTRACT_LEGAL_GUIDE}
+{legal_guide}
 중요: 가능한 한 많이 선택해주세요. 어구가 10개 미만이면 뻔한 표현만 제외하고 전부 나열해주세요.
 
 선정 기준:
@@ -133,10 +140,12 @@ def extract_special_expressions(df=None, phrases=None, reviews=None, top_n=10):
     return results[:top_n]
 
 
-def generate_copies(analysis_results, personas=None):
+def generate_copies(analysis_results, personas=None, brand_id: str | None = None):
     """[API 호출 2/2] 모든 페르소나의 카피를 1회 호출로 생성합니다."""
     if personas is None:
         personas = PERSONAS
+
+    persona_prompt = copy_persona_prompt_for_brand(brand_id)
 
     keywords = []
     if "tfidf" in analysis_results and isinstance(analysis_results["tfidf"], pd.DataFrame):
@@ -166,7 +175,7 @@ def generate_copies(analysis_results, personas=None):
     for name, desc in personas.items():
         persona_block += f"\n### {name}\n설명: {desc}\n"
 
-    prompt = f"""{COPY_PERSONA_PROMPT}
+    prompt = f"""{persona_prompt}
 아래는 고객 리뷰에서 추출한 핵심 키워드와 테마별 소구 표현입니다.
 
 [ 핵심 키워드 ]
@@ -210,7 +219,7 @@ def generate_copies(analysis_results, personas=None):
     return results
 
 
-def generate_copies_from_content(content_text: str, personas=None):
+def generate_copies_from_content(content_text: str, personas=None, brand_id: str | None = None):
     """인스타그램 영상 등 단일 콘텐츠(음성+자막)에서 키워드·카피 생성. 리뷰 형식과 동일.
 
     Returns:
@@ -222,11 +231,13 @@ def generate_copies_from_content(content_text: str, personas=None):
     if not (content_text or content_text.strip()):
         return "", {}
 
+    persona_prompt = copy_persona_prompt_for_brand(brand_id)
+
     persona_block = ""
     for name, desc in personas.items():
         persona_block += f"\n### {name}\n설명: {desc}\n"
 
-    prompt = f"""{COPY_PERSONA_PROMPT}
+    prompt = f"""{persona_prompt}
 아래는 인스타그램 영상의 음성 전사와 화면 자막입니다. 이 내용을 분석하여:
 
 1) 핵심 키워드 10개 추출
