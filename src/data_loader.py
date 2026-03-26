@@ -1,16 +1,25 @@
 import hashlib
 import json
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 import gspread
 from google.oauth2.service_account import Credentials
+from google.oauth2.credentials import Credentials as OAuthCredentials
+from google.auth.transport.requests import Request
+from gspread.utils import extract_id_from_url
 
 from src.config import (
     BASE_DIR,
     GOOGLE_CREDENTIALS_PATH,
+    GOOGLE_OAUTH_CLIENT_ID,
+    GOOGLE_OAUTH_CLIENT_SECRET,
+    GOOGLE_OAUTH_REFRESH_TOKEN,
+    GOOGLE_OAUTH_TOKEN_URI,
     GOOGLE_SHEETS_URL,
     GOOGLE_SHEETS_WORKSHEET,
     REQUIRED_COLUMNS,
@@ -25,6 +34,61 @@ SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets.readonly",
     "https://www.googleapis.com/auth/drive.readonly",
 ]
+
+
+def _log_google_sheets_actor(
+    auth_kind: str,
+    *,
+    url: str,
+    oauth_creds: OAuthCredentials | None = None,
+    service_account_path: Path | None = None,
+) -> None:
+    """워크플로에서 시트 접근 주체를 로그합니다( URL 전체는 출력하지 않음 )."""
+    try:
+        sid = extract_id_from_url(url)
+        short_id = f"{sid[:8]}…" if len(sid) > 8 else sid
+    except Exception:
+        short_id = "(ID 파싱 실패)"
+    print(f"  [Sheets] 대상 스프레드시트 ID: {short_id}")
+
+    if auth_kind == "oauth" and oauth_creds and oauth_creds.token:
+        try:
+            req = urllib.request.Request(
+                "https://www.googleapis.com/drive/v3/about?fields=user",
+                headers={"Authorization": f"Bearer {oauth_creds.token}"},
+                method="GET",
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            user = data.get("user") or {}
+            email = user.get("emailAddress") or user.get("permissionId") or "(알 수 없음)"
+            print(f"  [Sheets] 인증 주체: OAuth (사용자 이메일) → {email}")
+        except urllib.error.HTTPError as e:
+            body = ""
+            try:
+                body = e.read().decode("utf-8", errors="replace")[:200]
+            except Exception:
+                pass
+            print(
+                f"  [Sheets] 인증 주체: OAuth (Drive about 조회 HTTP {e.code}) {body or e.reason}"
+            )
+        except Exception as e:
+            print(
+                f"  [Sheets] 인증 주체: OAuth (Drive about 조회 실패) {str(e).splitlines()[0][:120]}"
+            )
+    elif service_account_path is not None and service_account_path.exists():
+        try:
+            with open(service_account_path, encoding="utf-8") as f:
+                meta = json.load(f)
+            email = meta.get("client_email") or "(client_email 없음)"
+            print(f"  [Sheets] 인증 주체: 서비스 계정 → {email}")
+        except Exception as e:
+            print(
+                f"  [Sheets] 인증 주체: 서비스 계정 (JSON 읽기 실패) {str(e).splitlines()[0][:120]}"
+            )
+    else:
+        print("  [Sheets] 인증 주체: (로그 불가)")
+
 
 # 다른 디비전 시트: review → content, Date_ → date 등 별칭 정규화
 _REVIEW_TEXT_ALIASES = ("review", "review_text", "review_content", "리뷰", "본문")
@@ -105,7 +169,7 @@ def load_from_csv(path=None, encoding="utf-8-sig"):
     return df
 
 
-def load_from_sheets(url=None, worksheet_name=None):
+def load_from_sheets(url=None, worksheet_name=None, auth_method: str | None = None):
     """Google Sheets에서 데이터를 로드합니다.
 
     Args:
@@ -121,12 +185,31 @@ def load_from_sheets(url=None, worksheet_name=None):
     if not url:
         raise ValueError("GOOGLE_SHEETS_URL이 설정되지 않았습니다. .env 파일을 확인하세요.")
 
-    cred_path = BASE_DIR / GOOGLE_CREDENTIALS_PATH
-    if not cred_path.exists():
-        raise FileNotFoundError(f"서비스 계정 키 파일을 찾을 수 없습니다: {cred_path}")
+    auth_method = (auth_method or "").strip().lower()
+    if auth_method == "oauth":
+        if not GOOGLE_OAUTH_REFRESH_TOKEN or not GOOGLE_OAUTH_CLIENT_ID or not GOOGLE_OAUTH_CLIENT_SECRET:
+            raise ValueError("OAuth auth_method='oauth'인데 GOOGLE_OAUTH_* 값이 .env에 없습니다.")
 
-    credentials = Credentials.from_service_account_file(str(cred_path), scopes=SCOPES)
-    client = gspread.authorize(credentials)
+        oauth_creds = OAuthCredentials(
+            token=None,
+            refresh_token=GOOGLE_OAUTH_REFRESH_TOKEN,
+            token_uri=GOOGLE_OAUTH_TOKEN_URI,
+            client_id=GOOGLE_OAUTH_CLIENT_ID,
+            client_secret=GOOGLE_OAUTH_CLIENT_SECRET,
+            scopes=SCOPES,
+        )
+        # refresh_token 기반으로 access token 자동 갱신
+        oauth_creds.refresh(Request())
+        client = gspread.authorize(oauth_creds)
+        _log_google_sheets_actor("oauth", url=url, oauth_creds=oauth_creds)
+    else:
+        cred_path = BASE_DIR / GOOGLE_CREDENTIALS_PATH
+        if not cred_path.exists():
+            raise FileNotFoundError(f"서비스 계정 키 파일을 찾을 수 없습니다: {cred_path}")
+
+        credentials = Credentials.from_service_account_file(str(cred_path), scopes=SCOPES)
+        client = gspread.authorize(credentials)
+        _log_google_sheets_actor("service_account", url=url, service_account_path=cred_path)
     spreadsheet = client.open_by_url(url)
 
     def _ws_to_df(ws):

@@ -4,7 +4,14 @@ from datetime import datetime
 import pandas as pd
 import requests
 
-from src.config import LABS_DEEP_LINK, TEAMS_WEBHOOK_URL, TEAMS_WEBHOOK_URL_NOTIFY
+from src.config import DISABLE_TEAMS_SEND, LABS_DEEP_LINK, TEAMS_WEBHOOK_URL, TEAMS_WEBHOOK_URL_NOTIFY
+
+
+def _teams_send_disabled() -> bool:
+    if DISABLE_TEAMS_SEND:
+        print("[Teams] DISABLE_TEAMS_SEND=1 → 전송을 모두 건너뜁니다.")
+        return True
+    return False
 
 
 def _effective_deep_link(explicit: str | None) -> str:
@@ -210,6 +217,8 @@ def send_instagram_new_posts(
     deep_link: str | None = None,
 ):
     """인스타그램 신규 게시물을 Teams로 전송합니다."""
+    if _teams_send_disabled():
+        return False
     url = webhook_url or TEAMS_WEBHOOK_URL
     if not url or new_posts_df.empty:
         return False
@@ -292,6 +301,8 @@ def send_instagram_daily_insights(
     deep_link: str | None = None,
 ):
     """인스타그램 일일 인사이트: 트렌드 키워드 + 주목할 만한 영상 → Teams 전송."""
+    if _teams_send_disabled():
+        return False
     url = webhook_url or TEAMS_WEBHOOK_URL
     if not url:
         return False
@@ -394,6 +405,8 @@ def send_error_to_teams(
     brand_label: str | None = None,
 ) -> bool:
     """파이프라인 오류 발생 시 Teams에 알림을 보냅니다. 브랜드별 웹훅·딥링크 지원."""
+    if _teams_send_disabled():
+        return False
     url = (webhook_url or "").strip() or TEAMS_WEBHOOK_URL
     if not url:
         return False
@@ -479,6 +492,8 @@ def send_simple_notify(
     webhook_url: str | None = None,
     deep_link: str | None = None,
 ) -> bool:
+    if _teams_send_disabled():
+        return False
     url = (webhook_url or TEAMS_WEBHOOK_URL_NOTIFY or "").strip()
     if not url:
         return False
@@ -500,6 +515,8 @@ def send_to_teams(
     deep_link: str | None = None,
 ):
     """분석 결과를 Teams 채널에 전송합니다."""
+    if _teams_send_disabled():
+        return False
     url = (webhook_url or "").strip() or TEAMS_WEBHOOK_URL
     if not url:
         print("[Teams] TEAMS_WEBHOOK_URL(또는 인자 webhook_url)이 비어 있어 전송을 건너뜁니다.")

@@ -145,6 +145,9 @@ TEAMS_WEBHOOK_URL_NOTIFY = os.getenv("TEAMS_WEBHOOK_URL_NOTIFY", "").strip()
 # Teams 채널 딥링크 (Adaptive Card Action.OpenUrl)
 LABS_DEEP_LINK = os.getenv("LABS_DEEP_LINK", "").strip()
 
+# Safety: disable all Teams webhooks (send_* functions will no-op)
+DISABLE_TEAMS_SEND = (os.getenv("DISABLE_TEAMS_SEND", "") or "").strip().lower() in ("1", "true", "yes", "y", "on")
+
 # FFmpeg (pydub용, PATH에 없을 때)
 FFMPEG_PATH = os.getenv("FFMPEG_PATH", "").strip()
 
@@ -154,6 +157,12 @@ INSTAGRAM_USER_ID = os.getenv("INSTAGRAM_USER_ID", "").strip()
 INSTAGRAM_TARGETS = [t.strip() for t in os.getenv("INSTAGRAM_TARGETS", "").split(",") if t.strip()]
 # VIDEO 텍스트: transcript | ocr | both(둘 다) | gemini(1회 API 전사+OCR, 가장 빠름)
 INSTAGRAM_VIDEO_MODE = (os.getenv("INSTAGRAM_VIDEO_MODE", "both") or "both").strip().lower()
+
+# OAuth (사용자 기반) - refresh_token 기반 자동 갱신
+GOOGLE_OAUTH_CLIENT_ID = os.getenv("GOOGLE_OAUTH_CLIENT_ID", "").strip()
+GOOGLE_OAUTH_CLIENT_SECRET = os.getenv("GOOGLE_OAUTH_CLIENT_SECRET", "").strip()
+GOOGLE_OAUTH_REFRESH_TOKEN = os.getenv("GOOGLE_OAUTH_REFRESH_TOKEN", "").strip()
+GOOGLE_OAUTH_TOKEN_URI = os.getenv("GOOGLE_OAUTH_TOKEN_URI", "https://oauth2.googleapis.com/token").strip()
 
 # Corpus max docs (cutoff oldest by collected_at)
 def _env_int(name: str, default: int) -> int:
