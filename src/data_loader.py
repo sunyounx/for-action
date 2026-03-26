@@ -52,6 +52,30 @@ def _log_google_sheets_actor(
     print(f"  [Sheets] 대상 스프레드시트 ID: {short_id}")
 
     if auth_kind == "oauth" and oauth_creds and oauth_creds.token:
+        # 1) userinfo (요청: 어떤 계정인지 확인). scope 구성에 따라 실패할 수 있어 best-effort.
+        try:
+            req = urllib.request.Request(
+                "https://www.googleapis.com/oauth2/v3/userinfo",
+                headers={"Authorization": f"Bearer {oauth_creds.token}"},
+                method="GET",
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            email = data.get("email") or "(알 수 없음)"
+            print(f"  [OAuth 계정] {email}")
+        except urllib.error.HTTPError as e:
+            body = ""
+            try:
+                body = e.read().decode("utf-8", errors="replace")[:200]
+            except Exception:
+                pass
+            print(
+                f"  [OAuth 계정] userinfo 조회 HTTP {e.code} {body or e.reason}"
+            )
+        except Exception as e:
+            print(f"  [OAuth 계정] userinfo 조회 실패 {str(e).splitlines()[0][:120]}")
+
+        # 2) Drive about (추가 진단용: 기존 유지)
         try:
             req = urllib.request.Request(
                 "https://www.googleapis.com/drive/v3/about?fields=user",
@@ -62,20 +86,16 @@ def _log_google_sheets_actor(
                 data = json.loads(resp.read().decode("utf-8"))
             user = data.get("user") or {}
             email = user.get("emailAddress") or user.get("permissionId") or "(알 수 없음)"
-            print(f"  [Sheets] 인증 주체: OAuth (사용자 이메일) → {email}")
+            print(f"  [Sheets] 인증 주체: OAuth (Drive about) → {email}")
         except urllib.error.HTTPError as e:
             body = ""
             try:
                 body = e.read().decode("utf-8", errors="replace")[:200]
             except Exception:
                 pass
-            print(
-                f"  [Sheets] 인증 주체: OAuth (Drive about 조회 HTTP {e.code}) {body or e.reason}"
-            )
+            print(f"  [Sheets] 인증 주체: OAuth (Drive about HTTP {e.code}) {body or e.reason}")
         except Exception as e:
-            print(
-                f"  [Sheets] 인증 주체: OAuth (Drive about 조회 실패) {str(e).splitlines()[0][:120]}"
-            )
+            print(f"  [Sheets] 인증 주체: OAuth (Drive about 실패) {str(e).splitlines()[0][:120]}")
     elif service_account_path is not None and service_account_path.exists():
         try:
             with open(service_account_path, encoding="utf-8") as f:
