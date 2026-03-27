@@ -19,6 +19,7 @@ from src.config import (
     GOOGLE_OAUTH_CLIENT_ID,
     GOOGLE_OAUTH_CLIENT_SECRET,
     GOOGLE_OAUTH_REFRESH_TOKEN,
+    GOOGLE_OAUTH_SCOPES,
     GOOGLE_OAUTH_TOKEN_URI,
     GOOGLE_SHEETS_URL,
     GOOGLE_SHEETS_WORKSHEET,
@@ -195,6 +196,8 @@ def load_from_sheets(url=None, worksheet_name=None, auth_method: str | None = No
     Args:
         url: 스프레드시트 URL. 미지정 시 .env의 GOOGLE_SHEETS_URL 사용.
         worksheet_name: 워크시트(탭) 이름. 미지정 시 .env 값 또는 첫 번째 시트.
+        auth_method: "oauth" | "service_account" | None. None이면 GOOGLE_OAUTH_REFRESH_TOKEN
+            이 있으면 OAuth, 없으면 서비스 계정.
 
     Returns:
         단일 워크시트 지정 시 DataFrame, 미지정 시 {시트명: DataFrame} dict.
@@ -206,6 +209,9 @@ def load_from_sheets(url=None, worksheet_name=None, auth_method: str | None = No
         raise ValueError("GOOGLE_SHEETS_URL이 설정되지 않았습니다. .env 파일을 확인하세요.")
 
     auth_method = (auth_method or "").strip().lower()
+    if not auth_method:
+        auth_method = "oauth" if GOOGLE_OAUTH_REFRESH_TOKEN else "service_account"
+
     if auth_method == "oauth":
         if not GOOGLE_OAUTH_REFRESH_TOKEN or not GOOGLE_OAUTH_CLIENT_ID or not GOOGLE_OAUTH_CLIENT_SECRET:
             raise ValueError("OAuth auth_method='oauth'인데 GOOGLE_OAUTH_* 값이 .env에 없습니다.")
@@ -216,7 +222,7 @@ def load_from_sheets(url=None, worksheet_name=None, auth_method: str | None = No
             token_uri=GOOGLE_OAUTH_TOKEN_URI,
             client_id=GOOGLE_OAUTH_CLIENT_ID,
             client_secret=GOOGLE_OAUTH_CLIENT_SECRET,
-            scopes=SCOPES,
+            scopes=GOOGLE_OAUTH_SCOPES or None,
         )
         # refresh_token 기반으로 access token 자동 갱신
         oauth_creds.refresh(Request())
@@ -265,12 +271,29 @@ def validate_dataframe(df):
     return True
 
 
+def _parse_date_col(series: pd.Series) -> pd.Series:
+    """2026. 3. 26 같은 한국식 날짜 포맷도 처리."""
+    parsed = pd.to_datetime(series, errors="coerce")
+    mask = parsed.isna() & series.notna() & (series.astype(str).str.strip() != "")
+    if mask.any():
+        normalized = (
+            series[mask]
+            .astype(str)
+            .str.replace(r"\s+", "", regex=True)
+            .str.rstrip(".")
+            .str.replace(".", "-", regex=False)
+        )
+        parsed = parsed.copy()
+        parsed.loc[mask] = pd.to_datetime(normalized, errors="coerce")
+    return parsed
+
+
 def convert_dtypes(df):
     """DataFrame의 데이터 타입을 변환합니다."""
     df = df.copy()
 
     if "date" in df.columns:
-        df["date"] = pd.to_datetime(df["date"], errors="coerce")
+        df["date"] = _parse_date_col(df["date"])
 
     if "created_at" in df.columns:
         df["created_at"] = pd.to_datetime(df["created_at"], errors="coerce", utc=True)
@@ -393,7 +416,8 @@ def load_data(source="csv", force_refresh=False, cache_key: str | None = None, *
         처리된 DataFrame (또는 sheets 전체 탭 로드 시 dict)
     """
     if source == "csv":
-        df = load_from_csv(**kwargs)
+        csv_kwargs = {k: v for k, v in kwargs.items() if k in ("path", "encoding")}
+        df = load_from_csv(**csv_kwargs)
     elif source == "sheets":
         today = datetime.now().strftime("%Y-%m-%d")
         cache_parquet, _ = _reviews_cache_paths(cache_key)

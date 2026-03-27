@@ -161,9 +161,11 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
         load_kw["cache_key"] = brand_id
         load_kw["url"] = brand["google_sheets_url"]
         load_kw["worksheet_name"] = ws
-        # 브랜드별 인증 방식 (menokin만 OAuth로 우회)
-        if str(brand_id).strip().lower() == "menokin":
+        sheets_auth = (brand.get("sheets_auth") or "").strip().lower()
+        if sheets_auth == "oauth":
             load_kw["auth_method"] = "oauth"
+        elif sheets_auth == "service_account":
+            load_kw["auth_method"] = "service_account"
 
     print(f"\n[ Phase 1 · {blabel} ] 데이터 로딩")
     print("-" * 40)

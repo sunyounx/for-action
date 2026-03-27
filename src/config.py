@@ -90,6 +90,8 @@ def load_pipeline_brands():
 
     JSON에 값이 있으면 JSON 우선, 비어 있으면 위 브랜드별 ENV → 그다음 전역 TEAMS_* / LABS_DEEP_LINK.
     instagram_targets 생략·빈 문자열이면 해당 브랜드 인스타 단계는 건너뜀.
+    sheets_auth: 생략 시 data_loader 가 GOOGLE_OAUTH_REFRESH_TOKEN 유무로 OAuth/서비스 계정 자동 선택.
+      "oauth" 는 OAuth 강제, "service_account" 는 서비스 계정 강제.
     """
     raw = os.getenv("PIPELINE_BRANDS_JSON", "").strip()
     if not raw:
@@ -117,6 +119,7 @@ def load_pipeline_brands():
             (item.get("deep_link") or item.get("teams_deep_link") or item.get("labs_deep_link") or "")
             .strip()
         )
+        sheets_auth = (item.get("sheets_auth") or "").strip()
         out.append(
             _merge_brand_teams_from_env(
                 {
@@ -128,6 +131,7 @@ def load_pipeline_brands():
                     "teams_webhook_url": tw,
                     "teams_webhook_url_notify": twn,
                     "deep_link": dl,
+                    "sheets_auth": sheets_auth,
                 }
             )
         )
@@ -163,6 +167,17 @@ GOOGLE_OAUTH_CLIENT_ID = os.getenv("GOOGLE_OAUTH_CLIENT_ID", "").strip()
 GOOGLE_OAUTH_CLIENT_SECRET = os.getenv("GOOGLE_OAUTH_CLIENT_SECRET", "").strip()
 GOOGLE_OAUTH_REFRESH_TOKEN = os.getenv("GOOGLE_OAUTH_REFRESH_TOKEN", "").strip()
 GOOGLE_OAUTH_TOKEN_URI = os.getenv("GOOGLE_OAUTH_TOKEN_URI", "https://oauth2.googleapis.com/token").strip()
+
+# OAuth 갱신 시 스코프는 refresh_token 발급 때 동의한 것과 맞아야 함(불일치 시 invalid_scope).
+# 비우면 빈 리스트 → data_loader 에서 scopes=None 으로 넘겨 refresh 요청에 scope 파라미터 생략(동의 스코프 유지).
+def _parse_google_oauth_scopes() -> list[str]:
+    raw = (os.getenv("GOOGLE_OAUTH_SCOPES", "") or "").strip()
+    if raw:
+        return [s.strip() for s in raw.split(",") if s.strip()]
+    return []
+
+
+GOOGLE_OAUTH_SCOPES = _parse_google_oauth_scopes()
 
 # Corpus max docs (cutoff oldest by collected_at)
 def _env_int(name: str, default: int) -> int:
