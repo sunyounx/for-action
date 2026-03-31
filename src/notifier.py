@@ -58,6 +58,7 @@ def _build_message(
     copies=None,
     brand_label: str | None = None,
     deep_link: str | None = None,
+    exclude_expressions: bool = False,
 ):
     """분석 결과를 Teams Adaptive Card 형식으로 구성합니다."""
     today = datetime.now().strftime("%Y-%m-%d")
@@ -91,7 +92,7 @@ def _build_message(
         },
     ]
 
-    # 핵심 키워드 + 트렌드 키워드 (나란히 배치)
+    # 핵심 키워드 + 트렌드 키워드 (각각 독립 Container — ColumnSet 시 카드 한도로 두 번째 열 잘림 방지)
     left_col = []
     right_col = []
 
@@ -117,36 +118,25 @@ def _build_message(
             {"type": "FactSet", "facts": uk_facts},
         ])["items"]
 
-    if left_col or right_col:
-        columns = []
-        if left_col:
-            columns.append({
-                "type": "Column",
-                "width": "1",
-                "items": [{"type": "Container", "separator": True, "spacing": "Medium", "items": left_col}],
-            })
-        if right_col:
-            columns.append({
-                "type": "Column",
-                "width": "1",
-                "items": [{"type": "Container", "separator": True, "spacing": "Medium", "items": right_col}],
-            })
-        if columns:
-            body.append({"type": "ColumnSet", "columns": columns})
+    if left_col:
+        body.append({"type": "Container", "separator": True, "spacing": "Medium", "items": left_col})
+    if right_col:
+        body.append({"type": "Container", "separator": True, "spacing": "Medium", "items": right_col})
 
     # AI가 뽑은 인상적인 표현
-    if "llm_expressions" in analysis_results and analysis_results["llm_expressions"]:
-        top5 = analysis_results["llm_expressions"][:10]
-        items = [
-            {
-                "type": "TextBlock",
-                "text": f"💎  {item['expression']}",
-                "wrap": True,
-                "spacing": "Small",
-            }
-            for item in top5
-        ]
-        body.append(_section("✨  오늘의 인상적인 표현", items))
+    if not exclude_expressions:
+        if "llm_expressions" in analysis_results and analysis_results["llm_expressions"]:
+            top5 = analysis_results["llm_expressions"][:10]
+            items = [
+                {
+                    "type": "TextBlock",
+                    "text": f"💎  {item['expression']}",
+                    "wrap": True,
+                    "spacing": "Small",
+                }
+                for item in top5
+            ]
+            body.append(_section("✨  오늘의 인상적인 표현", items))
 
     # 의미적 신규 표현 (벡터 유사도 기반)
     if "novel_expressions" in analysis_results and analysis_results["novel_expressions"]:
@@ -208,6 +198,100 @@ def _build_message(
     }
 
     return card
+
+
+def send_expressions_to_chat(
+    analysis_results,
+    webhook_url: str,
+    brand_label: str | None = None,
+    deep_link: str | None = None,
+) -> bool:
+    """인상적인 표현만 담은 Adaptive Card를 서브(채팅) 웹훅으로 전송합니다."""
+    if _teams_send_disabled():
+        return False
+    url = (webhook_url or "").strip()
+    if not url:
+        return False
+    exprs = analysis_results.get("llm_expressions") if isinstance(analysis_results, dict) else None
+    if not exprs:
+        return False
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    title = (
+        f"✨  {brand_label} · 오늘의 인상적인 표현"
+        if (brand_label or "").strip()
+        else "✨  오늘의 인상적인 표현"
+    )
+    top = analysis_results["llm_expressions"][:10]
+    items = [
+        {
+            "type": "TextBlock",
+            "text": f"💎  {item['expression']}",
+            "wrap": True,
+            "spacing": "Small",
+        }
+        for item in top
+    ]
+    body = [
+        {
+            "type": "Container",
+            "style": "emphasis",
+            "bleed": True,
+            "items": [
+                {
+                    "type": "TextBlock",
+                    "text": title,
+                    "size": "Large",
+                    "weight": "Bolder",
+                    "horizontalAlignment": "Center",
+                },
+                {
+                    "type": "TextBlock",
+                    "text": today,
+                    "horizontalAlignment": "Center",
+                    "isSubtle": True,
+                    "spacing": "None",
+                },
+            ],
+        },
+        _section("✨  오늘의 인상적인 표현", items),
+    ]
+    inner = _apply_labs_channel_actions(
+        {
+            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+            "type": "AdaptiveCard",
+            "version": "1.4",
+            "body": body,
+        },
+        deep_link=deep_link,
+    )
+    card = {
+        "type": "message",
+        "attachments": [
+            {
+                "contentType": "application/vnd.microsoft.card.adaptive",
+                "content": inner,
+            }
+        ],
+    }
+
+    try:
+        payload = json.dumps(card)
+        print(f"  [Expressions card] payload size: {len(payload):,} bytes")
+        response = requests.post(
+            url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            timeout=30,
+        )
+        if response.status_code in (200, 202):
+            print(f"  [Expressions] 서브 웹훅 전송 성공 (HTTP {response.status_code})")
+            return True
+        print(f"  [Expressions] 서브 웹훅 실패: HTTP {response.status_code} {response.text[:200]}")
+        return False
+    except Exception as e:
+        print(f"  [Expressions] 서브 웹훅 예외: {e}")
+        return False
 
 
 def send_instagram_new_posts(
@@ -513,6 +597,7 @@ def send_to_teams(
     webhook_url: str | None = None,
     brand_label: str | None = None,
     deep_link: str | None = None,
+    exclude_expressions: bool = False,
 ):
     """분석 결과를 Teams 채널에 전송합니다."""
     if _teams_send_disabled():
@@ -531,12 +616,15 @@ def send_to_teams(
         copies,
         brand_label=brand_label,
         deep_link=deep_link,
+        exclude_expressions=exclude_expressions,
     )
 
     try:
+        payload = json.dumps(card)
+        print(f"  [Card] payload size: {len(payload):,} bytes")
         response = requests.post(
             url,
-            data=json.dumps(card),
+            data=payload,
             headers={"Content-Type": "application/json"},
             timeout=30,
         )

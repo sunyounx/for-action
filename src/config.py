@@ -70,6 +70,15 @@ def _merge_brand_teams_from_env(brand: dict) -> dict:
     }
 
 
+def _parse_brand_date_offset(raw) -> int:
+    """브랜드 JSON date_offset: 1 이상 정수, 잘못된 값·생략 시 1."""
+    try:
+        v = int(raw)
+    except (TypeError, ValueError):
+        return 1
+    return v if v >= 1 else 1
+
+
 def load_pipeline_brands():
     """멀티 브랜드 파이프라인 설정. 비어 있으면 단일 브랜드(.env 기본값만 사용).
 
@@ -92,6 +101,8 @@ def load_pipeline_brands():
     instagram_targets 생략·빈 문자열이면 해당 브랜드 인스타 단계는 건너뜀.
     sheets_auth: 생략 시 data_loader 가 GOOGLE_OAUTH_REFRESH_TOKEN 유무로 OAuth/서비스 계정 자동 선택.
       "oauth" 는 OAuth 강제, "service_account" 는 서비스 계정 강제.
+    date_offset: (선택) 기본 1. --date/--yesterday/--today-only 미지정 시 KST 기준 N일 전 리뷰만 분석.
+    expressions_to_chat: (선택) true 이면 인상적 표현만 서브 웹훅으로 별도 카드(notifier).
     """
     raw = os.getenv("PIPELINE_BRANDS_JSON", "").strip()
     if not raw:
@@ -120,6 +131,8 @@ def load_pipeline_brands():
             .strip()
         )
         sheets_auth = (item.get("sheets_auth") or "").strip()
+        date_offset = _parse_brand_date_offset(item.get("date_offset", 1))
+        expressions_to_chat = bool(item.get("expressions_to_chat"))
         out.append(
             _merge_brand_teams_from_env(
                 {
@@ -132,6 +145,8 @@ def load_pipeline_brands():
                     "teams_webhook_url_notify": twn,
                     "deep_link": dl,
                     "sheets_auth": sheets_auth,
+                    "date_offset": date_offset,
+                    "expressions_to_chat": expressions_to_chat,
                 }
             )
         )

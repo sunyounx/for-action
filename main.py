@@ -23,7 +23,7 @@ from src.config import (
     TEAMS_WEBHOOK_URL,
     TEAMS_WEBHOOK_URL_NOTIFY,
 )
-from src.notifier import send_to_teams, send_error_to_teams, send_simple_notify
+from src.notifier import send_expressions_to_chat, send_to_teams, send_error_to_teams, send_simple_notify
 from src import embedding_store
 from src.tfidf_corpus import reviews_tfidf_corpus_path, update_reviews_corpus
 
@@ -180,8 +180,15 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
         use_date_filter = False
     else:
         use_date_filter = True
-        target = args.date if args.date else None
-        filter_yesterday = args.yesterday or (not args.today_only and not args.date)
+        date_offset = int(brand.get("date_offset", 1)) if brand else 1
+        if date_offset < 1:
+            date_offset = 1
+        if not args.date and not args.yesterday and not args.today_only:
+            target = (datetime.now(KST) - timedelta(days=date_offset)).strftime("%Y-%m-%d")
+            filter_yesterday = False
+        else:
+            target = args.date if args.date else None
+            filter_yesterday = args.yesterday or (not args.today_only and not args.date)
         if target == "yesterday":
             target = (datetime.now(KST) - timedelta(days=1)).strftime("%Y-%m-%d")
             filter_yesterday = True
@@ -198,6 +205,7 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
                 "args_yesterday": args.yesterday,
                 "args_today_only": args.today_only,
                 "args_all": args.all,
+                "date_offset": date_offset if not args.all else None,
                 "target_after_kw": target,
                 "filter_yesterday": filter_yesterday,
                 "kst_today": datetime.now(KST).strftime("%Y-%m-%d"),
@@ -310,15 +318,24 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
 
     print()
     t0 = time.perf_counter()
+    split_expr = bool(brand.get("expressions_to_chat")) if brand else False
     sent = send_to_teams(
         results,
         copies,
         webhook_url=teams_link or None,
         brand_label=brand_label,
         deep_link=deep_link,
+        exclude_expressions=split_expr,
     )
     print(f"  ⏱ Phase 5 (Teams): {time.perf_counter() - t0:.1f}초")
     notify_wh = (notify_link or TEAMS_WEBHOOK_URL_NOTIFY or "").strip()
+    if split_expr and notify_wh:
+        send_expressions_to_chat(
+            results,
+            webhook_url=notify_wh,
+            brand_label=brand_label,
+            deep_link=deep_link,
+        )
     if sent:
         if not notify_wh:
             print("  [NOTIFY] TEAMS_WEBHOOK_URL_NOTIFY(또는 브랜드별) 미설정 - 건너뜀")
