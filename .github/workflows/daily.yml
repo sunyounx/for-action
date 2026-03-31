@@ -25,7 +25,9 @@ jobs:
           path: |
             data/
             ~/.cache/huggingface/
-          key: embeddings-v1
+          key: embeddings-v2-${{ github.run_id }}
+          restore-keys: |
+            embeddings-v2-
 
       # 한글 폰트·ffmpeg (Ubuntu PATH에 ffmpeg 등록 → secrets.ENV 의 FFMPEG_PATH 비워도 동작)
       - name: Install Korean font and ffmpeg

@@ -519,7 +519,7 @@ def daily_unusual_keywords(today_df, historical_df, top_n=10, reviews_corpus_pat
 
         n_hist = len(corpus_df)
         if n_hist == 0:
-            return pd.DataFrame()
+            raise ValueError("corpus empty after exclusion")
 
         target_kws = set(today_tf.keys())
         doc_freq = Counter()
