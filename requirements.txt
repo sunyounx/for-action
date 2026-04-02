@@ -25,3 +25,17 @@ requests
 # Instagram (오디오 추출 + 자막 OCR)
 pydub
 easyocr
+google-auth
+google-generativeai
+gspread
+kiwipiepy
+matplotlib
+numpy
+pandas
+pyarrow
+pydub
+python-dotenv
+requests
+scikit-learn
+tqdm
+wordcloud
