@@ -24,6 +24,11 @@ if platform.system() == "Windows":
     FONT_PATH = "C:/Windows/Fonts/malgun.ttf"
 else:
     FONT_PATH = "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
+    if not os.path.exists(FONT_PATH):
+        import glob as _glob
+        _noto_candidates = _glob.glob("/nix/store/*noto-fonts-cjk-sans*/share/fonts/opentype/noto-cjk/NotoSansCJK-VF.otf.ttc")
+        if _noto_candidates:
+            FONT_PATH = _noto_candidates[0]
 
 if os.path.exists(FONT_PATH):
     fm.fontManager.addfont(FONT_PATH)

@@ -1,0 +1,35 @@
+[오류] 브랜드 실행 중 예외 발생:
+Traceback (most recent call last):
+  File "/home/runner/workspace/main.py", line 397, in main
+    if _run_brand_iteration(args, insta_date_arg, brand):
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/workspace/main.py", line 261, in _run_brand_iteration
+    results = run_analysis(df, corpus_brand_id=brand_id)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/workspace/src/analyzer.py", line 706, in run_analysis
+    generate_wordcloud(df, "wordcloud_all.png", "전체 리뷰 키워드")
+  File "/home/runner/workspace/src/analyzer.py", line 670, in generate_wordcloud
+    ).generate(text)
+      ^^^^^^^^^^^^^^
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/wordcloud/wordcloud.py", line 643, in generate
+    return self.generate_from_text(text)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/wordcloud/wordcloud.py", line 625, in generate_from_text
+    self.generate_from_frequencies(words)
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/wordcloud/wordcloud.py", line 454, in generate_from_frequencies
+    self.generate_from_frequencies(dict(frequencies[:2]),
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/wordcloud/wordcloud.py", line 507, in generate_from_frequencies
+    font = ImageFont.truetype(self.font_path, font_size)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/PIL/ImageFont.py", line 864, in truetype
+    return freetype(font)
+           ^^^^^^^^^^^^^^
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/PIL/ImageFont.py", line 861, in freetype
+    return FreeTypeFont(font, size, index, encoding, layout_engine)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/workspace/.pythonlibs/lib/python3.12/site-packages/PIL/ImageFont.py", line 277, in __init__
+    self.font = core.getfont(
+                ^^^^^^^^^^^^^
+OSError: cannot open resource
+
+[Teams] DISABLE_TEAMS_SEND=1 → 전송을 모두 건너뜁니다.
