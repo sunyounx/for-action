@@ -26,6 +26,7 @@ from src.config import (
 from src.notifier import send_expressions_to_chat, send_to_teams, send_error_to_teams, send_simple_notify
 from src import embedding_store
 from src.tfidf_corpus import reviews_tfidf_corpus_path, update_reviews_corpus
+from src import db
 
 from run_instagram_daily import run_instagram_daily_for_date
 
@@ -269,7 +270,7 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
         t0 = time.perf_counter()
         idf_today = today_df if today_df is not None else df
         unusual_kw = daily_unusual_keywords(
-            idf_today, historical_df, reviews_corpus_path=r_corpus_path
+            idf_today, historical_df, brand_id=brand_id
         )
         results["unusual_keywords"] = unusual_kw
         print(f"  ⏱ {time.perf_counter() - t0:.1f}초")
@@ -361,6 +362,8 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
 
 def main():
     args = parse_args()
+
+    db.init_tables()
 
     print("=" * 60)
     print("  키워드 & 카피 인사이트 자동화")

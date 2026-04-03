@@ -1,24 +1,16 @@
 """ko-sroberta 기반 어구 벡터 저장소.
 
-과거 어구 임베딩을 로컬에 저장하고,
+과거 어구 임베딩을 DB에 저장하고,
 오늘 어구와의 코사인 유사도를 비교하여 의미적으로 새로운 표현을 탐지합니다.
 """
 
-import json
 import pickle
 import warnings
 from datetime import datetime
-from pathlib import Path
 
 import numpy as np
 
-from src.config import BASE_DIR
-
-DATA_DIR = BASE_DIR / "data"
-DATA_DIR.mkdir(exist_ok=True)
-
-VECTORS_PATH = DATA_DIR / "phrase_vectors.pkl"
-SHOWN_PATH = DATA_DIR / "shown_expressions.json"
+from src import db
 
 SIMILARITY_THRESHOLD = 0.7
 
@@ -36,37 +28,45 @@ def _get_model():
 
 
 def _load_vectors():
-    if not VECTORS_PATH.exists():
+    cols, rows = db.execute(
+        "SELECT data FROM phrase_vectors ORDER BY id DESC LIMIT 1", fetch=True
+    )
+    if not rows or rows[0][0] is None:
         return None
-    with open(VECTORS_PATH, "rb") as f:
-        return pickle.load(f)
+    return pickle.loads(bytes(rows[0][0]))
 
 
 def _save_vectors(data):
-    with open(VECTORS_PATH, "wb") as f:
-        pickle.dump(data, f)
+    blob = pickle.dumps(data)
+    db.execute("DELETE FROM phrase_vectors")
+    db.execute(
+        "INSERT INTO phrase_vectors (data) VALUES (%s)",
+        (blob,),
+    )
 
 
 def _load_shown():
-    if not SHOWN_PATH.exists():
+    cols, rows = db.execute(
+        "SELECT expression, date FROM shown_expressions ORDER BY id", fetch=True
+    )
+    if not rows:
         return []
-    with open(SHOWN_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)
+    return [{"expression": r[0], "date": r[1]} for r in rows]
 
 
 def reset_shown():
-    """shown_expressions.json을 초기화합니다 (빈 배열로 덮어씀)."""
-    with open(SHOWN_PATH, "w", encoding="utf-8") as f:
-        json.dump([], f, ensure_ascii=False, indent=2)
+    """shown_expressions를 초기화합니다."""
+    db.execute("DELETE FROM shown_expressions")
 
 
 def has_vectors():
-    """phrase_vectors.pkl이 존재하는지 확인합니다."""
-    return VECTORS_PATH.exists()
+    """phrase_vectors 데이터가 존재하는지 확인합니다."""
+    cols, rows = db.execute("SELECT COUNT(*) FROM phrase_vectors", fetch=True)
+    return rows[0][0] > 0 if rows else False
 
 
 def bootstrap(phrases):
-    """과거 어구를 벡터화하여 phrase_vectors.pkl에 저장합니다.
+    """과거 어구를 벡터화하여 DB에 저장합니다.
 
     Args:
         phrases: generic 필터링 완료된 어구 리스트
@@ -82,14 +82,14 @@ def bootstrap(phrases):
     vectors = model.encode(unique, show_progress_bar=True, batch_size=128)
 
     _save_vectors({"phrases": unique, "vectors": np.array(vectors)})
-    print(f"  저장 완료: {VECTORS_PATH}")
+    print(f"  저장 완료: phrase_vectors (DB)")
 
 
 def find_novel(today_phrases, threshold=SIMILARITY_THRESHOLD, top_n=10):
     """오늘 어구를 벡터화하고 과거 벡터와 비교하여 신규 표현을 반환합니다.
 
     유사도 < threshold인 어구만 신규로 판별합니다.
-    이전에 노출된 표현(shown_expressions.json)은 제외합니다.
+    이전에 노출된 표현(shown_expressions)은 제외합니다.
 
     Returns:
         list[dict]: [{"phrase": str, "max_similarity": float}, ...]
@@ -97,7 +97,7 @@ def find_novel(today_phrases, threshold=SIMILARITY_THRESHOLD, top_n=10):
     """
     data = _load_vectors()
     if data is None:
-        print("  [EmbeddingStore] phrase_vectors.pkl이 없습니다. 자동 bootstrap이 필요합니다.")
+        print("  [EmbeddingStore] phrase_vectors가 없습니다. 자동 bootstrap이 필요합니다.")
         return []
 
     shown_set = {item["expression"] for item in _load_shown()}
@@ -129,17 +129,17 @@ def find_novel(today_phrases, threshold=SIMILARITY_THRESHOLD, top_n=10):
 
 
 def save_shown(expressions):
-    """노출된 표현을 shown_expressions.json에 기록합니다.
+    """노출된 표현을 shown_expressions에 기록합니다.
 
     Args:
         expressions: 노출할 표현 문자열 리스트
     """
-    existing = _load_shown()
     today = datetime.now().strftime("%Y-%m-%d")
-    for expr in expressions:
-        existing.append({"expression": expr, "date": today})
-    with open(SHOWN_PATH, "w", encoding="utf-8") as f:
-        json.dump(existing, f, ensure_ascii=False, indent=2)
+    params = [(expr, today) for expr in expressions]
+    db.executemany(
+        "INSERT INTO shown_expressions (expression, date) VALUES (%s, %s)",
+        params,
+    )
 
 
 def mark_shown_in_vectors(phrases):

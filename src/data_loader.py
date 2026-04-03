@@ -377,30 +377,42 @@ def _reviews_cache_paths(cache_key: str | None = None):
 
 
 def _load_reviews_cache(cache_key: str | None = None):
-    """리뷰 캐시를 로드합니다. 없으면 None."""
-    path, meta_path = _reviews_cache_paths(cache_key)
-    if not path.exists() or not meta_path.exists():
-        return None, None
+    """리뷰 캐시를 DB에서 로드합니다. 없으면 None."""
+    import pickle as _pickle
+    from src import db
+    ck = cache_key or "__default__"
     try:
-        df = pd.read_parquet(path)
-        with open(meta_path, encoding="utf-8") as f:
-            meta = json.load(f)
+        cols, rows = db.execute(
+            "SELECT data, updated_at, row_count FROM reviews_cache WHERE cache_key = %s",
+            (ck,), fetch=True,
+        )
+        if not rows or rows[0][0] is None:
+            return None, None
+        blob, updated_at, row_count = rows[0]
+        df = _pickle.loads(bytes(blob))
+        meta = {"updated_at": updated_at, "row_count": row_count}
         return df, meta
     except Exception:
         return None, None
 
 
 def _save_reviews_cache(df, cache_key: str | None = None):
-    """리뷰를 캐시에 저장합니다."""
-    path, meta_path = _reviews_cache_paths(cache_key)
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(path, index=False)
-    meta = {
-        "updated_at": datetime.now().strftime("%Y-%m-%d"),
-        "row_count": len(df),
-    }
-    with open(meta_path, "w", encoding="utf-8") as f:
-        json.dump(meta, f, ensure_ascii=False, indent=2)
+    """리뷰를 DB 캐시에 저장합니다."""
+    import pickle as _pickle
+    from src import db
+    ck = cache_key or "__default__"
+    blob = _pickle.dumps(df)
+    updated_at = datetime.now().strftime("%Y-%m-%d")
+    row_count = len(df)
+    db.execute(
+        """INSERT INTO reviews_cache (cache_key, updated_at, row_count, data)
+           VALUES (%s, %s, %s, %s)
+           ON CONFLICT (cache_key) DO UPDATE SET
+               updated_at = EXCLUDED.updated_at,
+               row_count = EXCLUDED.row_count,
+               data = EXCLUDED.data""",
+        (ck, updated_at, row_count, blob),
+    )
 
 
 def load_data(source="csv", force_refresh=False, cache_key: str | None = None, **kwargs):

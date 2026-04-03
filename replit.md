@@ -19,7 +19,20 @@ A Python automation pipeline that analyzes customer reviews and Instagram data t
   - `instagram_insights.py` — Instagram analysis with Gemini/OCR
   - `notifier.py` — Microsoft Teams webhook/Adaptive Card formatting
   - `preprocessor.py` — Korean text cleaning and preprocessing (kiwipiepy)
-  - `tfidf_corpus.py` — Parquet-based TF-IDF corpus management
+  - `tfidf_corpus.py` — TF-IDF corpus management (PostgreSQL DB)
+  - `db.py` — PostgreSQL connection pool and table management
+
+## Data Storage
+All corpus, cache, and embedding data is stored in **PostgreSQL** (Replit built-in DB via `DATABASE_URL`):
+- `reviews_corpus` — Tokenized review documents for TF-IDF (per brand_id)
+- `instagram_corpus` — Instagram post tokens
+- `instagram_idf_corpus` — Instagram IDF learning corpus
+- `phrase_vectors` — Serialized sentence-transformer embeddings (pickle/BYTEA)
+- `shown_expressions` — Previously shown novel expressions
+- `reviews_cache` — Cached review DataFrames (per brand)
+- `insta_cache` — Cached Instagram DataFrames
+
+Tables are auto-created on startup via `db.init_tables()` in `main.py`.
 
 ## Key Dependencies
 - `kiwipiepy` — Korean morphological analysis
@@ -27,7 +40,8 @@ A Python automation pipeline that analyzes customer reviews and Instagram data t
 - `google-generativeai` — Gemini LLM API
 - `easyocr` — OCR for images/video frames
 - `gspread` / `google-auth` — Google Sheets integration
-- `pandas`, `pyarrow` — Data manipulation and Parquet storage
+- `psycopg2-binary` — PostgreSQL driver
+- `pandas`, `pyarrow` — Data manipulation
 - `pydub` — Audio processing for video analysis
 - `wordcloud`, `matplotlib` — Visualization
 

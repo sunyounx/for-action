@@ -210,13 +210,15 @@ def fetch_all_targets(targets: list[str] = None, limit_per_account: int = 25, do
 
 
 def save_instagram_cache(df: pd.DataFrame, merge_with_existing: bool = False):
-    """수집 데이터를 Parquet + CSV(테이블용) 저장.
+    """수집 데이터를 DB 캐시로 저장합니다.
 
     Args:
         df: 저장할 데이터
         merge_with_existing: True면 기존 캐시와 병합 (media_id 기준 dedupe, 최신 우선)
     """
-    DATA_DIR.mkdir(exist_ok=True)
+    import pickle as _pickle
+    from src import db
+
     new_main = 0
     if merge_with_existing:
         prev = load_instagram_cache()
@@ -228,11 +230,21 @@ def save_instagram_cache(df: pd.DataFrame, merge_with_existing: bool = False):
             df = merged
         elif not prev.empty:
             df = prev
-    df.to_parquet(INSTA_CACHE_PATH, index=False)
+
+    blob = _pickle.dumps(df)
+    db.execute(
+        """INSERT INTO insta_cache (cache_key, data, updated_at)
+           VALUES (%s, %s, %s)
+           ON CONFLICT (cache_key) DO UPDATE SET
+               data = EXCLUDED.data,
+               updated_at = EXCLUDED.updated_at""",
+        ("__default__", blob, datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+    )
+
     if merge_with_existing and new_main > 0:
-        print(f"  저장: {INSTA_CACHE_PATH} (당일 메인 {new_main}건 수집·병합, 총 {len(df)}건)")
+        print(f"  저장: insta_cache DB (당일 메인 {new_main}건 수집·병합, 총 {len(df)}건)")
     else:
-        print(f"  저장: {INSTA_CACHE_PATH} ({len(df)}건)")
+        print(f"  저장: insta_cache DB ({len(df)}건)")
     try:
         df.to_csv(INSTA_CSV_PATH, index=False, encoding="utf-8-sig")
         print(f"  저장: {INSTA_CSV_PATH} (테이블용)")
@@ -241,10 +253,19 @@ def save_instagram_cache(df: pd.DataFrame, merge_with_existing: bool = False):
 
 
 def load_instagram_cache() -> pd.DataFrame:
-    """캐시된 인스타그램 데이터 로드."""
-    if not INSTA_CACHE_PATH.exists():
+    """캐시된 인스타그램 데이터를 DB에서 로드."""
+    import pickle as _pickle
+    from src import db
+    try:
+        cols, rows = db.execute(
+            "SELECT data FROM insta_cache WHERE cache_key = %s",
+            ("__default__",), fetch=True,
+        )
+        if not rows or rows[0][0] is None:
+            return pd.DataFrame()
+        return _pickle.loads(bytes(rows[0][0]))
+    except Exception:
         return pd.DataFrame()
-    return pd.read_parquet(INSTA_CACHE_PATH)
 
 
 def fetch_and_save(force_refresh: bool = True):

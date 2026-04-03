@@ -39,3 +39,4 @@ requests
 scikit-learn
 tqdm
 wordcloud
+psycopg2-binary

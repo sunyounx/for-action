@@ -42,14 +42,16 @@ MIN_IDF_CORPUS_DOCS = 10  # 이 수 이상이면 IDF 기반 사용
 
 
 def _load_instagram_idf_token_docs() -> list[str]:
-    """IDF 학습용 누적 코퍼스 로드 (tokens_doc column)."""
-    if not IDF_TOKENS_CACHE_PATH.exists():
-        return []
+    """IDF 학습용 누적 코퍼스 로드 (DB instagram_idf_corpus)."""
     try:
-        df = pd.read_parquet(IDF_TOKENS_CACHE_PATH)
-        if "tokens_doc" not in df.columns or df.empty:
+        from src import db
+        cols, rows = db.execute(
+            "SELECT tokens_doc FROM instagram_idf_corpus WHERE tokens_doc IS NOT NULL",
+            fetch=True,
+        )
+        if not rows:
             return []
-        return df["tokens_doc"].dropna().astype(str).tolist()
+        return [r[0] for r in rows]
     except Exception:
         return []
 

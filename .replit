@@ -1,8 +1,8 @@
-modules = ["python-3.12"]
+modules = ["python-3.12", "postgresql-16"]
 
 [nix]
 channel = "stable-25_05"
-packages = ["ffmpeg-full"]
+packages = ["arrow-cpp", "cairo", "ffmpeg-full", "freetype", "ghostscript", "glibcLocales", "gobject-introspection", "gtk3", "hdf5", "pkg-config", "qhull", "tcl", "tk"]
 
 [deployment]
 deploymentTarget = "scheduled"

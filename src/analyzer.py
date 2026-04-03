@@ -476,7 +476,7 @@ def extract_review_phrases(df):
     return list(set(phrases))
 
 
-def daily_unusual_keywords(today_df, historical_df, top_n=10, reviews_corpus_path: Path | None = None):
+def daily_unusual_keywords(today_df, historical_df, top_n=10, reviews_corpus_path: Path | None = None, brand_id: str | None = None):
     """과거 리뷰 전체의 IDF로 오늘 유독 두드러지는 키워드를 탐지합니다.
 
     score = (오늘 빈도 / 오늘 리뷰 수) x (과거 IDF)
@@ -510,19 +510,11 @@ def daily_unusual_keywords(today_df, historical_df, top_n=10, reviews_corpus_pat
 
     # 누적 corpus 기반 IDF 계산
     try:
-        from src.tfidf_corpus import REVIEWS_CORPUS_PATH
+        from src.tfidf_corpus import load_reviews_corpus_df
 
-        rpath = reviews_corpus_path or REVIEWS_CORPUS_PATH
-        if not rpath.exists():
-            raise FileNotFoundError(str(rpath))
-
-        corpus_df = pd.read_parquet(rpath)
+        corpus_df = load_reviews_corpus_df(brand_id=brand_id, exclude_doc_ids=exclude_doc_ids)
         if corpus_df.empty or "doc_id" not in corpus_df.columns or "tokens" not in corpus_df.columns:
-            raise ValueError("reviews corpus parquet 스키마 불일치")
-
-        corpus_df["doc_id"] = corpus_df["doc_id"].astype(str).map(str.strip)
-        if exclude_doc_ids:
-            corpus_df = corpus_df[~corpus_df["doc_id"].isin(exclude_doc_ids)]
+            raise ValueError("reviews corpus DB 스키마 불일치")
 
         n_hist = len(corpus_df)
         if n_hist == 0:
