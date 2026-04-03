@@ -30,8 +30,11 @@ else:
             FONT_PATH = _noto_path
 
 if os.path.exists(FONT_PATH):
-    fm.fontManager.addfont(FONT_PATH)
-    matplotlib.rcParams["font.family"] = fm.FontProperties(fname=FONT_PATH).get_name()
+    try:
+        fm.fontManager.addfont(FONT_PATH)
+        matplotlib.rcParams["font.family"] = fm.FontProperties(fname=FONT_PATH).get_name()
+    except (RuntimeError, Exception):
+        pass
 matplotlib.rcParams["axes.unicode_minus"] = False
 
 NOUN_TAGS = {"NNG", "NNP", "SL"}  # SL: 외래어 (TMI, OMG 등)
