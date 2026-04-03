@@ -30,3 +30,26 @@ MENOKIN_WEBHOOK_URL = "https://default2a636433b7604cff9c215f3123e959.10.environm
 MENOKIN_WEBHOOK_URL_NOTIFY = "https://default2a636433b7604cff9c215f3123e959.10.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/3fdd53ea653a4e659516eda3b3e0cc2e/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=F4KflVy7S5RXsjx7U0MJ7Wu4XRh_sm-rxqdxyy9j_t0"
 MENOKIN_DEEP_LINK = "https://teams.microsoft.com/l/channel/19%3AWinnsXjlX2w2RkkR-3l181lVUdyjmSj6Kx97I_9vfsA1%40thread.tacv2/%EB%A9%94%EB%85%B8%ED%82%A8?groupId=39e1ae74-a2b3-4e8a-8d90-36c13fc4fc8a&tenantId=2a636433-b760-4cff-9c21-5f3123e95910&ngc=true&allowXTenantAccess=true"
 PIPELINE_BRANDS_JSON = "[{\"id\":\"labs\",\"name\":\"에이지앳랩스\",\"google_sheets_url\":\"https://docs.google.com/spreadsheets/d/1BU0ATkRc-ZFYaNLAEwbQdtVgBFDQiTdMNcRGjC_MhJg\",\"google_sheets_worksheet\":\"total_RD\",\"instagram_targets\":\"rameekim94,damsluv,uuuuuuu_haru,jy_yaksa,shine_yaksa,_jooyeon__,aj_xung,yaksa__bubu,eungelll,younkerbell,nana6a6y,vuripull_sm01,bboyongnyong,with__sasa,_hhyuna,a.nnkim,tabemacle,1__xixx,geuneul.zip,_hyunzii,mintoute_,go_bambi,2byeolmii_,yj_____07.08,viveaute_hy\",\"teams_webhook_url\":\"https://default2a636433b7604cff9c215f3123e959.10.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/222ea51d21f04ff7988067b855520e26/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=IVEzsYHOyftnukXLsh9GP9GgHyqi_XTqzZR46dArTjg\",\"date_offset\":2,\"expressions_to_chat\":true},{\"id\":\"menokin\",\"name\":\"메노킨\",\"google_sheets_url\":\"https://docs.google.com/spreadsheets/d/1yQtV68UFABFVJVi1kDRpPnx4gIuS7EPs6MqXbbaq-kM/edit?gid=0#gid=0\",\"google_sheets_worksheet\":\"RD\",\"instagram_targets\":\"1__xixx,josooah,haerong1215,sovvely,heidi__simy,ririelle._,eunggseo,y_ppeum_otd,soo_lllim,jjei2y,aimable_jooji,viveaute_hy,lily.onaire,bonne_nuit89,bae_jita0404,gil.raim_1204,mozzi_makeup,glory_solah,miaon___b,dear.riev,hyedini_sim,sul__like\",\"teams_webhook_url\":\"https://default2a636433b7604cff9c215f3123e959.10.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/1e1d72dc64e94f40aec95ece7dcd5dd8/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=UQZS4TJpnEsVXQ_0UUizU0w5JOiYf_c_232zXIj8RsI\"}]"
+
+[workflows]
+runButton = "Project"
+
+[[workflows.workflow]]
+name = "Project"
+mode = "parallel"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "Start application"
+
+[[workflows.workflow]]
+name = "Start application"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "python main.py --help"
+
+[workflows.workflow.metadata]
+outputType = "console"
