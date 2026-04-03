@@ -25,10 +25,9 @@ if platform.system() == "Windows":
 else:
     FONT_PATH = "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
     if not os.path.exists(FONT_PATH):
-        import glob as _glob
-        _noto_candidates = _glob.glob("/nix/store/*noto-fonts-cjk-sans*/share/fonts/opentype/noto-cjk/NotoSansCJK-VF.otf.ttc")
-        if _noto_candidates:
-            FONT_PATH = _noto_candidates[0]
+        _noto_path = "/nix/store/kyl7w995sgh16pi56izpk630jfrzfnsg-noto-fonts-cjk-sans-2.004/share/fonts/opentype/noto-cjk/NotoSansCJK-VF.otf.ttc"
+        if os.path.exists(_noto_path):
+            FONT_PATH = _noto_path
 
 if os.path.exists(FONT_PATH):
     fm.fontManager.addfont(FONT_PATH)
