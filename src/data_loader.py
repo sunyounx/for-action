@@ -451,7 +451,7 @@ def load_data(source="csv", force_refresh=False, cache_key: str | None = None, *
         df = convert_dtypes(df)
         validate_dataframe(df)
         _save_reviews_cache(df, cache_key)
-        print(f"  [캐시 저장] 리뷰 {len(df)}건 → {cache_parquet.name}")
+        print(f"  [캐시 저장] 리뷰 {len(df)}건 → DB (key={cache_key or 'default'})")
     else:
         raise ValueError(f"지원하지 않는 소스: {source} ('csv' 또는 'sheets'를 사용하세요)")
 

@@ -49,11 +49,13 @@ def execute(sql: str, params=None, fetch: bool = False):
 
 
 def executemany(sql: str, params_list):
+    if not params_list:
+        return
     conn = get_conn()
     try:
         with conn.cursor() as cur:
-            for p in params_list:
-                cur.execute(sql, p)
+            from psycopg2.extras import execute_batch
+            execute_batch(cur, sql, params_list, page_size=500)
             conn.commit()
     except Exception:
         conn.rollback()
