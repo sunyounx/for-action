@@ -93,9 +93,9 @@ def _ensure_scheduler():
 
     from apscheduler.schedulers.background import BackgroundScheduler
     scheduler = BackgroundScheduler(timezone="Asia/Seoul")
-    scheduler.add_job(_daily_job, "cron", hour=9, minute=0, id="daily_pipeline")
+    scheduler.add_job(_daily_job, "cron", hour=10, minute=0, id="daily_pipeline")
     scheduler.start()
-    print(f"  [스케줄러] 매일 오전 9시(KST) 자동 실행 설정 완료")
+    print(f"  [스케줄러] 매일 오전 10시(KST) 자동 실행 설정 완료")
 
 
 @app.route("/")
