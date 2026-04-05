@@ -131,6 +131,10 @@ def migrate_shown_expressions():
         items = json.load(f)
     if not items:
         return
+    cols, rows = db.execute("SELECT COUNT(*) FROM shown_expressions", fetch=True)
+    if rows and rows[0][0] > 0:
+        print("[shown_expressions] DB에 이미 데이터 있음 — 건너뜀")
+        return
     params = [(it.get("expression", ""), it.get("date", "")) for it in items]
     db.executemany(
         "INSERT INTO shown_expressions (expression, date) VALUES (%s, %s)",
