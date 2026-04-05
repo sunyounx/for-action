@@ -2,12 +2,15 @@
 # 키워드 & 카피 인사이트 자동화 시스템
 
 ## Overview
-A Python automation pipeline that analyzes customer reviews and Instagram data to generate marketing insights, ad copies, and trend reports. Results are sent to Microsoft Teams via Adaptive Cards.
+A Python automation pipeline that analyzes customer reviews and Instagram data to generate marketing insights, ad copies, and trend reports. Results are sent to Microsoft Teams via Adaptive Cards. Runs as a web server with a built-in daily scheduler.
 
 ## Architecture
 - **Language**: Python 3.12
+- **Server**: Flask + Gunicorn (production WSGI)
+- **Scheduler**: APScheduler (daily 09:00 KST)
 - **Entry Points**:
-  - `main.py` — Main pipeline (review analysis + Instagram analysis)
+  - `server.py` — Web server with scheduler (production entrypoint)
+  - `main.py` — CLI pipeline (review analysis + Instagram analysis)
   - `run_instagram_daily.py` — Instagram-specific insights pipeline
 - **Source Modules** (`src/`):
   - `analyzer.py` — NLP logic (TF-IDF, frequency analysis, trend detection)
@@ -32,9 +35,11 @@ All corpus, cache, and embedding data is stored in **PostgreSQL** (Replit built-
 - `reviews_cache` — Cached review DataFrames (per brand)
 - `insta_cache` — Cached Instagram DataFrames
 
-Tables are auto-created on startup via `db.init_tables()` in `main.py`.
+Tables are auto-created on startup via `db.init_tables()`.
 
 ## Key Dependencies
+- `flask` / `gunicorn` — Web server
+- `apscheduler` — Background job scheduling
 - `kiwipiepy` — Korean morphological analysis
 - `sentence-transformers` — Semantic similarity / novelty detection
 - `google-generativeai` — Gemini LLM API
@@ -45,38 +50,31 @@ Tables are auto-created on startup via `db.init_tables()` in `main.py`.
 - `pydub` — Audio processing for video analysis
 - `wordcloud`, `matplotlib` — Visualization
 
+## Web Endpoints
+- `GET /` — Service status (last run info, server time)
+- `GET /health` — Health check
+- `POST /run` — Trigger manual pipeline execution
+
 ## Workflow
-- **"Start application"**: `python main.py --help` (console output)
-  - This is an automation script, not a web app. Run with appropriate flags for actual data processing.
+- **"Start application"**: `gunicorn --bind=0.0.0.0:5000 --timeout=300 --workers=1 --threads=2 server:app`
 
-## Usage
+## Deployment
+- **Target**: Autoscale
+- **Run command**: `gunicorn --bind=0.0.0.0:5000 --timeout=300 --workers=1 --threads=2 server:app`
+- **Schedule**: Daily at 09:00 KST (APScheduler cron job)
+
+## CLI Usage
 ```bash
-# Run with CSV source (default - uses sample.csv)
 python main.py --source csv --all
-
-# Run with Google Sheets
 python main.py --source sheets --yesterday
-
-# Run without AI copy generation
 python main.py --no-copy
-
-# Analyze specific date
 python main.py --date 2026-03-14
 ```
 
 ## Configuration
-Copy `.env.example` to `.env` and fill in:
 - `GEMINI_API_KEY` — Google Gemini API key (required)
 - `GOOGLE_SHEETS_URL` — Google Sheets URL for review data
 - `GOOGLE_CREDENTIALS_PATH` — Path to service account JSON (default: `credentials/service_account.json`)
 - `TEAMS_WEBHOOK_URL` — Microsoft Teams incoming webhook URL
 - `INSTAGRAM_ACCESS_TOKEN`, `INSTAGRAM_USER_ID` — Instagram Graph API credentials
 - `PIPELINE_BRANDS_JSON` — Multi-brand configuration (JSON array)
-
-## Required Directories
-- `credentials/` — Google service account JSON files (gitignored)
-- `data/` — Parquet corpus files and caches (gitignored)
-- `output/` — Generated assets like WordClouds (gitignored)
-
-## Scheduling
-Originally designed for GitHub Actions with a daily cron job (11:00 KST via `.github/workflows/daily.yml`).
