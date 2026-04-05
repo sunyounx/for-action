@@ -59,7 +59,7 @@ def main() -> None:
     sql = """
         INSERT INTO reviews_corpus (doc_id, brand_id, date, created_at, collected_at, tokens)
         VALUES (%s, %s, %s, %s, %s, %s)
-        ON CONFLICT (doc_id) DO UPDATE SET
+        ON CONFLICT (brand_id, doc_id) DO UPDATE SET
             collected_at = EXCLUDED.collected_at,
             tokens = EXCLUDED.tokens
     """

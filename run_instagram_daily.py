@@ -247,6 +247,9 @@ def run_instagram_daily_for_date(
 
 
 def main():
+    from src import db
+    db.init_tables()
+
     args = parse_args()
     try:
         run_instagram_daily_for_date(args.date, save_keywords=args.save_keywords)
