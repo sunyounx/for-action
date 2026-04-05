@@ -376,7 +376,7 @@ def build_insights(
             if txt:
                 content_text_by_media_id[mid] = txt
 
-    # IDF Corpus 업데이트: 인스타 게시물별 토큰을 Parquet에 누적 (media_id dedupe)
+    # IDF Corpus 업데이트: 인스타 게시물별 토큰을 DB에 누적 (media_id dedupe)
     try:
         from src.tfidf_corpus import update_instagram_idf_corpus
 
