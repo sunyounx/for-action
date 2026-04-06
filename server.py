@@ -1,5 +1,7 @@
 import io
+import logging
 import os
+import subprocess
 import sys
 import threading
 import traceback
@@ -7,9 +9,10 @@ from datetime import datetime, timedelta, timezone
 
 from flask import Flask, jsonify, request
 
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
-
 KST = timezone(timedelta(hours=9))
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+logger = logging.getLogger("pipeline")
 
 app = Flask(__name__)
 
@@ -22,49 +25,30 @@ def _now_kst():
     return datetime.now(KST)
 
 
-def _run_pipeline():
-    from src import db
-    db.init_tables()
-
-    from src.data_loader import load_data, filter_by_date, summarize
-    from src.preprocessor import preprocess
-    from src.analyzer import run_analysis, extract_review_phrases, daily_unusual_keywords
-    from src.copy_generator import generate_copies, extract_special_expressions
-    from src.config import (
-        PIPELINE_BRANDS,
-        TEAMS_WEBHOOK_URL,
-    )
-    from src.notifier import send_to_teams, send_error_to_teams
-    from src import embedding_store
-    from src.tfidf_corpus import update_reviews_corpus
-
-    old_argv = sys.argv[:]
-    try:
-        sys.argv = ["main.py", "--source", "sheets", "--yesterday"]
-        from importlib import reload
-        import main as main_mod
-        reload(main_mod)
-        main_mod.main()
-    finally:
-        sys.argv = old_argv
-
-
 def _daily_job():
-    acquired = False
     with _lock:
         if last_run["status"] == "running":
-            print("  [스케줄러] 이미 실행 중 — 건너뜀")
+            logger.info("이미 실행 중 — 건너뜀")
             return
         last_run["status"] = "running"
         last_run["error"] = None
-        acquired = True
 
-    print(f"\n{'='*60}")
-    print(f"  스케줄 실행 시작: {_now_kst().strftime('%Y-%m-%d %H:%M:%S KST')}")
-    print(f"{'='*60}")
+    logger.info(f"스케줄 실행 시작: {_now_kst().strftime('%Y-%m-%d %H:%M:%S KST')}")
 
     try:
-        _run_pipeline()
+        result = subprocess.run(
+            [sys.executable, "main.py", "--source", "sheets", "--yesterday"],
+            capture_output=True,
+            text=True,
+            timeout=600,
+            env={**os.environ, "PYTHONUNBUFFERED": "1"},
+        )
+        logger.info(f"stdout:\n{result.stdout[-3000:] if len(result.stdout) > 3000 else result.stdout}")
+        if result.stderr:
+            logger.warning(f"stderr:\n{result.stderr[-2000:] if len(result.stderr) > 2000 else result.stderr}")
+
+        if result.returncode != 0:
+            raise RuntimeError(f"main.py exited with code {result.returncode}")
 
         with _lock:
             now = _now_kst().isoformat()
@@ -72,11 +56,10 @@ def _daily_job():
             last_run["instagram"] = now
             last_run["status"] = "success"
             last_run["error"] = None
-        print(f"\n  스케줄 실행 완료: {_now_kst().strftime('%Y-%m-%d %H:%M:%S KST')}")
+        logger.info(f"스케줄 실행 완료: {_now_kst().strftime('%Y-%m-%d %H:%M:%S KST')}")
 
     except Exception as e:
-        tb = traceback.format_exc()
-        print(f"\n[스케줄 오류]\n{tb}")
+        logger.error(f"스케줄 오류: {traceback.format_exc()}")
         with _lock:
             last_run["status"] = "error"
             last_run["error"] = str(e)
@@ -95,7 +78,7 @@ def _ensure_scheduler():
     scheduler = BackgroundScheduler(timezone="Asia/Seoul")
     scheduler.add_job(_daily_job, "cron", hour=10, minute=0, id="daily_pipeline")
     scheduler.start()
-    print(f"  [스케줄러] 매일 오전 10시(KST) 자동 실행 설정 완료")
+    logger.info("스케줄러: 매일 오전 10시(KST) 자동 실행 설정 완료")
 
 
 @app.route("/")
@@ -130,7 +113,6 @@ def manual_run():
     with _lock:
         if last_run["status"] == "running":
             return jsonify({"message": "이미 실행 중입니다", "status": "already_running"}), 409
-        last_run["status"] = "running"
 
     t = threading.Thread(target=_daily_job, daemon=True)
     t.start()
@@ -141,5 +123,5 @@ _ensure_scheduler()
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
-    print(f"  [서버] http://0.0.0.0:{port} 에서 시작")
+    logger.info(f"서버 시작: http://0.0.0.0:{port}")
     app.run(host="0.0.0.0", port=port)

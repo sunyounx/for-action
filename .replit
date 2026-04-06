@@ -52,7 +52,7 @@ outputType = "console"
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
-args = "gunicorn --bind=0.0.0.0:5000 --timeout=300 --workers=1 --threads=2 server:app"
+args = "gunicorn --bind=0.0.0.0:5000 --timeout=300 --workers=1 --threads=2 --capture-output --log-level=info server:app"
 
 [[ports]]
 localPort = 5000
