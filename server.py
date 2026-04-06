@@ -65,6 +65,14 @@ def _daily_job():
             last_run["error"] = str(e)
 
 
+def _refresh_token_job():
+    from src.token_refresh import ensure_valid_token
+    try:
+        ensure_valid_token()
+    except Exception as e:
+        logger.error(f"토큰 갱신 실패: {e}")
+
+
 def _ensure_scheduler():
     global _scheduler_started
     if _scheduler_started:
@@ -74,11 +82,18 @@ def _ensure_scheduler():
     from src import db
     db.init_tables()
 
+    from src.token_refresh import ensure_valid_token
+    try:
+        ensure_valid_token()
+    except Exception as e:
+        logger.warning(f"토큰 검증 실패 (서버 시작은 계속): {e}")
+
     from apscheduler.schedulers.background import BackgroundScheduler
     scheduler = BackgroundScheduler(timezone="Asia/Seoul")
     scheduler.add_job(_daily_job, "cron", hour=10, minute=0, id="daily_pipeline")
+    scheduler.add_job(_refresh_token_job, "cron", hour=9, minute=50, id="token_refresh")
     scheduler.start()
-    logger.info("스케줄러: 매일 오전 10시(KST) 자동 실행 설정 완료")
+    logger.info("스케줄러: 매일 오전 10시(KST) 파이프라인 / 9시50분 토큰 갱신 설정 완료")
 
 
 @app.route("/")
