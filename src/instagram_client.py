@@ -2,7 +2,8 @@
 
 import io
 import sys
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+if not isinstance(sys.stdout, io.TextIOWrapper) or sys.stdout.encoding != "utf-8":
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", line_buffering=True)
 
 import os
 import re
