@@ -10,7 +10,8 @@ import pandas as pd
 
 KST = timezone(timedelta(hours=9))
 
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+if not isinstance(sys.stdout, io.TextIOWrapper) or sys.stdout.encoding != "utf-8":
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", line_buffering=True)
 
 from src.data_loader import load_data, filter_by_date, summarize
 from src.preprocessor import preprocess
