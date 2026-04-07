@@ -18,8 +18,26 @@ def _get_pool() -> psycopg2.pool.SimpleConnectionPool:
     return _pool
 
 
+def _reset_pool():
+    global _pool
+    if _pool is not None:
+        try:
+            _pool.closeall()
+        except Exception:
+            pass
+        _pool = None
+
+
 def get_conn():
-    return _get_pool().getconn()
+    conn = _get_pool().getconn()
+    try:
+        conn.cursor().execute("SELECT 1")
+        conn.commit()
+    except Exception:
+        _get_pool().putconn(conn, close=True)
+        _reset_pool()
+        conn = _get_pool().getconn()
+    return conn
 
 
 def put_conn(conn):
@@ -42,7 +60,10 @@ def execute(sql: str, params=None, fetch: bool = False):
             conn.commit()
             return None
     except Exception:
-        conn.rollback()
+        try:
+            conn.rollback()
+        except Exception:
+            pass
         raise
     finally:
         put_conn(conn)
@@ -58,7 +79,10 @@ def executemany(sql: str, params_list):
             execute_batch(cur, sql, params_list, page_size=500)
             conn.commit()
     except Exception:
-        conn.rollback()
+        try:
+            conn.rollback()
+        except Exception:
+            pass
         raise
     finally:
         put_conn(conn)
@@ -124,7 +148,10 @@ def init_tables():
             cur.execute(ddl)
         conn.commit()
     except Exception:
-        conn.rollback()
+        try:
+            conn.rollback()
+        except Exception:
+            pass
         raise
     finally:
         put_conn(conn)
