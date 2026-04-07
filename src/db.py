@@ -119,8 +119,8 @@ def execute(sql: str, params=None, fetch: bool = False):
             if _is_retryable(e) and attempt < _RETRY_MAX - 1:
                 wait = _RETRY_BACKOFF_BASE * (2 ** attempt)
                 logger.warning("execute 재시도 %d/%d (%.1f초 대기): %s", attempt + 1, _RETRY_MAX, wait, e)
-                time.sleep(wait)
                 _reset_pool()
+                time.sleep(wait)
                 last_exc = e
                 continue
             raise
@@ -152,8 +152,8 @@ def executemany(sql: str, params_list):
             if _is_retryable(e) and attempt < _RETRY_MAX - 1:
                 wait = _RETRY_BACKOFF_BASE * (2 ** attempt)
                 logger.warning("executemany 재시도 %d/%d (%.1f초 대기): %s", attempt + 1, _RETRY_MAX, wait, e)
-                time.sleep(wait)
                 _reset_pool()
+                time.sleep(wait)
                 last_exc = e
                 continue
             raise
