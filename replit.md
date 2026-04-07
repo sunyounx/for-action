@@ -23,7 +23,7 @@ A Python automation pipeline that analyzes customer reviews and Instagram data t
   - `notifier.py` — Microsoft Teams webhook/Adaptive Card formatting
   - `preprocessor.py` — Korean text cleaning and preprocessing (kiwipiepy)
   - `tfidf_corpus.py` — TF-IDF corpus management (PostgreSQL DB)
-  - `db.py` — PostgreSQL connection pool and table management
+  - `db.py` — PostgreSQL connection pool (TCP keepalive, pool recycle, retry logic)
 
 ## Data Storage
 All corpus, cache, and embedding data is stored in **PostgreSQL** (Replit built-in DB via `DATABASE_URL`):
@@ -61,7 +61,7 @@ Tables are auto-created on startup via `db.init_tables()`.
 ## Deployment
 - **Target**: Autoscale
 - **Run command**: `gunicorn --bind=0.0.0.0:5000 --timeout=300 --workers=1 --threads=2 server:app`
-- **Schedule**: Daily at 09:00 KST (APScheduler cron job)
+- **Schedule**: Daily at 10:00 KST pipeline, 09:50 token refresh, 30min DB keepalive ping
 
 ## CLI Usage
 ```bash

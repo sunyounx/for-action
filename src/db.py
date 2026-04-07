@@ -1,11 +1,24 @@
 """PostgreSQL database utilities for corpus/cache storage."""
 from __future__ import annotations
 
+import logging
 import os
+import time
+
 import psycopg2
 import psycopg2.pool
 
+logger = logging.getLogger("db")
+
 _pool: psycopg2.pool.SimpleConnectionPool | None = None
+
+_POOL_RECYCLE_SEC = 300
+_RETRY_MAX = 3
+_RETRY_BACKOFF_BASE = 1
+
+_RETRYABLE = (psycopg2.OperationalError, psycopg2.InterfaceError)
+
+_conn_created_at: dict[int, float] = {}
 
 
 def _get_pool() -> psycopg2.pool.SimpleConnectionPool:
@@ -14,7 +27,15 @@ def _get_pool() -> psycopg2.pool.SimpleConnectionPool:
         url = os.getenv("DATABASE_URL")
         if not url:
             raise RuntimeError("DATABASE_URL is not set")
-        _pool = psycopg2.pool.SimpleConnectionPool(1, 5, url)
+        _pool = psycopg2.pool.SimpleConnectionPool(
+            1,
+            5,
+            url,
+            keepalives=1,
+            keepalives_idle=300,
+            keepalives_interval=30,
+            keepalives_count=5,
+        )
     return _pool
 
 
@@ -26,17 +47,37 @@ def _reset_pool():
         except Exception:
             pass
         _pool = None
+    _conn_created_at.clear()
 
 
 def get_conn():
-    conn = _get_pool().getconn()
+    pool = _get_pool()
+    conn = pool.getconn()
+    cid = id(conn)
+
+    created = _conn_created_at.get(cid, 0)
+    if created and (time.monotonic() - created) > _POOL_RECYCLE_SEC:
+        logger.info("pool_recycle: 연결 %s 폐기 (%.0f초 경과)", cid, time.monotonic() - created)
+        pool.putconn(conn, close=True)
+        _conn_created_at.pop(cid, None)
+        conn = pool.getconn()
+        cid = id(conn)
+
     try:
-        conn.cursor().execute("SELECT 1")
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1")
         conn.commit()
     except Exception:
-        _get_pool().putconn(conn, close=True)
+        logger.warning("get_conn: 연결 헬스체크 실패 — 풀 리셋")
+        pool.putconn(conn, close=True)
+        _conn_created_at.pop(cid, None)
         _reset_pool()
         conn = _get_pool().getconn()
+        cid = id(conn)
+
+    if cid not in _conn_created_at:
+        _conn_created_at[cid] = time.monotonic()
+
     return conn
 
 
@@ -47,45 +88,77 @@ def put_conn(conn):
         pass
 
 
+def _is_retryable(exc: Exception) -> bool:
+    return isinstance(exc, _RETRYABLE)
+
+
 def execute(sql: str, params=None, fetch: bool = False):
-    conn = get_conn()
-    try:
-        with conn.cursor() as cur:
-            cur.execute(sql, params)
-            if fetch:
-                cols = [d[0] for d in cur.description] if cur.description else []
-                rows = cur.fetchall()
-                conn.commit()
-                return cols, rows
-            conn.commit()
-            return None
-    except Exception:
+    last_exc: Exception | None = None
+    for attempt in range(_RETRY_MAX):
+        conn = None
         try:
-            conn.rollback()
-        except Exception:
-            pass
-        raise
-    finally:
-        put_conn(conn)
+            conn = get_conn()
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                if fetch:
+                    cols = [d[0] for d in cur.description] if cur.description else []
+                    rows = cur.fetchall()
+                    conn.commit()
+                    put_conn(conn)
+                    return cols, rows
+                conn.commit()
+                put_conn(conn)
+                return None
+        except Exception as e:
+            if conn is not None:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                put_conn(conn)
+            if _is_retryable(e) and attempt < _RETRY_MAX - 1:
+                wait = _RETRY_BACKOFF_BASE * (2 ** attempt)
+                logger.warning("execute 재시도 %d/%d (%.1f초 대기): %s", attempt + 1, _RETRY_MAX, wait, e)
+                time.sleep(wait)
+                _reset_pool()
+                last_exc = e
+                continue
+            raise
+
+    raise last_exc  # type: ignore[misc]
 
 
 def executemany(sql: str, params_list):
     if not params_list:
         return
-    conn = get_conn()
-    try:
-        with conn.cursor() as cur:
-            from psycopg2.extras import execute_batch
-            execute_batch(cur, sql, params_list, page_size=500)
-            conn.commit()
-    except Exception:
+    last_exc: Exception | None = None
+    for attempt in range(_RETRY_MAX):
+        conn = None
         try:
-            conn.rollback()
-        except Exception:
-            pass
-        raise
-    finally:
-        put_conn(conn)
+            conn = get_conn()
+            with conn.cursor() as cur:
+                from psycopg2.extras import execute_batch
+                execute_batch(cur, sql, params_list, page_size=500)
+                conn.commit()
+                put_conn(conn)
+                return
+        except Exception as e:
+            if conn is not None:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                put_conn(conn)
+            if _is_retryable(e) and attempt < _RETRY_MAX - 1:
+                wait = _RETRY_BACKOFF_BASE * (2 ** attempt)
+                logger.warning("executemany 재시도 %d/%d (%.1f초 대기): %s", attempt + 1, _RETRY_MAX, wait, e)
+                time.sleep(wait)
+                _reset_pool()
+                last_exc = e
+                continue
+            raise
+
+    raise last_exc  # type: ignore[misc]
 
 
 def init_tables():

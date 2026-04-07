@@ -73,6 +73,15 @@ def _refresh_token_job():
         logger.error(f"토큰 갱신 실패: {e}")
 
 
+def _db_keepalive_job():
+    from src import db
+    try:
+        db.execute("SELECT 1")
+        logger.debug("DB keepalive ping OK")
+    except Exception as e:
+        logger.warning(f"DB keepalive ping 실패 (풀 리셋됨): {e}")
+
+
 def _ensure_scheduler():
     global _scheduler_started
     if _scheduler_started:
@@ -92,8 +101,9 @@ def _ensure_scheduler():
     scheduler = BackgroundScheduler(timezone="Asia/Seoul")
     scheduler.add_job(_daily_job, "cron", hour=10, minute=0, id="daily_pipeline")
     scheduler.add_job(_refresh_token_job, "cron", hour=9, minute=50, id="token_refresh")
+    scheduler.add_job(_db_keepalive_job, "interval", minutes=30, id="db_keepalive")
     scheduler.start()
-    logger.info("스케줄러: 매일 오전 10시(KST) 파이프라인 / 9시50분 토큰 갱신 설정 완료")
+    logger.info("스케줄러: 매일 10시 파이프라인 / 9:50 토큰 갱신 / 30분 DB keepalive 설정 완료")
 
 
 @app.route("/")
