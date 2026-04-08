@@ -25,7 +25,7 @@ def _now_kst():
     return datetime.now(KST)
 
 
-def _daily_job():
+def _daily_job(no_chat=False):
     with _lock:
         if last_run["status"] == "running":
             logger.info("이미 실행 중 — 건너뜀")
@@ -36,8 +36,11 @@ def _daily_job():
     logger.info(f"스케줄 실행 시작: {_now_kst().strftime('%Y-%m-%d %H:%M:%S KST')}")
 
     try:
+        cmd = [sys.executable, "main.py", "--source", "sheets", "--yesterday"]
+        if no_chat:
+            cmd.append("--no-chat")
         result = subprocess.run(
-            [sys.executable, "main.py", "--source", "sheets", "--yesterday"],
+            cmd,
             capture_output=True,
             text=True,
             timeout=1800,
@@ -143,9 +146,12 @@ def manual_run():
         if last_run["status"] == "running":
             return jsonify({"message": "이미 실행 중입니다", "status": "already_running"}), 409
 
-    t = threading.Thread(target=_daily_job, daemon=True)
+    body = request.get_json(silent=True) or {}
+    no_chat = bool(body.get("no_chat"))
+    t = threading.Thread(target=_daily_job, args=(no_chat,), daemon=True)
     t.start()
-    return jsonify({"message": "파이프라인 실행 시작됨", "status": "started"})
+    msg = "파이프라인 실행 시작됨 (채널만)" if no_chat else "파이프라인 실행 시작됨"
+    return jsonify({"message": msg, "status": "started"})
 
 
 _ensure_scheduler()

@@ -177,15 +177,12 @@ def _build_message(
         if copy_items:
             body.append(_section("✍️  AI 생성 카피", copy_items))
 
-    inner = _apply_labs_channel_actions(
-        {
-            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
-            "type": "AdaptiveCard",
-            "version": "1.4",
-            "body": body,
-        },
-        deep_link=deep_link,
-    )
+    inner = {
+        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+        "type": "AdaptiveCard",
+        "version": "1.4",
+        "body": body,
+    }
     card = {
         "type": "message",
         "attachments": [
@@ -614,8 +611,6 @@ def send_to_teams(
         analysis_results,
         copies,
         brand_label=brand_label,
-        deep_link=deep_link,
-        exclude_expressions=exclude_expressions,
     )
 
     try:

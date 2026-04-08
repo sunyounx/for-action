@@ -93,6 +93,10 @@ def parse_args():
         "--force-refresh", action="store_true",
         help="Sheets 캐시 무시하고 API에서 새로 받음",
     )
+    parser.add_argument(
+        "--no-chat", action="store_true",
+        help="채팅방(서브 웹훅) 알림을 보내지 않음 (채널만 전송)",
+    )
     return parser.parse_args()
 
 
@@ -320,37 +324,39 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
 
     print()
     t0 = time.perf_counter()
-    split_expr = bool(brand.get("expressions_to_chat")) if brand else False
     sent = send_to_teams(
         results,
         copies,
         webhook_url=teams_link or None,
         brand_label=brand_label,
-        deep_link=deep_link,
-        exclude_expressions=split_expr,
     )
     print(f"  ⏱ Phase 5 (Teams): {time.perf_counter() - t0:.1f}초")
+    no_chat = getattr(args, "no_chat", False)
     notify_wh = (notify_link or TEAMS_WEBHOOK_URL_NOTIFY or "").strip()
-    if split_expr and notify_wh:
-        send_expressions_to_chat(
-            results,
-            webhook_url=notify_wh,
-            brand_label=brand_label,
-            deep_link=deep_link,
-        )
-    if sent:
-        if not notify_wh:
-            print("  [NOTIFY] TEAMS_WEBHOOK_URL_NOTIFY(또는 브랜드별) 미설정 - 건너뜀")
-        else:
-            try:
-                ok = send_simple_notify(
-                    f"[{blabel}] 오늘의 키워드 & 카피 인사이트가 도착했습니다!",
-                    webhook_url=notify_wh or None,
-                    deep_link=deep_link,
-                )
-                print("  [NOTIFY] 전송 완료" if ok else "  [NOTIFY] 전송 실패 (URL 또는 HTTP 확인)")
-            except Exception as e:
-                print(f"  [NOTIFY] 오류: {e}")
+    split_expr = bool(brand.get("expressions_to_chat")) if brand else False
+    if no_chat:
+        print("  [CHAT] --no-chat 플래그 → 채팅방 전송 건너뜀")
+    else:
+        if split_expr and notify_wh:
+            send_expressions_to_chat(
+                results,
+                webhook_url=notify_wh,
+                brand_label=brand_label,
+                deep_link=deep_link,
+            )
+        if sent:
+            if not notify_wh:
+                print("  [NOTIFY] TEAMS_WEBHOOK_URL_NOTIFY(또는 브랜드별) 미설정 - 건너뜀")
+            else:
+                try:
+                    ok = send_simple_notify(
+                        f"[{blabel}] 오늘의 키워드 & 카피 인사이트가 도착했습니다!",
+                        webhook_url=notify_wh or None,
+                        deep_link=deep_link,
+                    )
+                    print("  [NOTIFY] 전송 완료" if ok else "  [NOTIFY] 전송 실패 (URL 또는 HTTP 확인)")
+                except Exception as e:
+                    print(f"  [NOTIFY] 오류: {e}")
 
     if novel_expressions:
         shown_phrases = [item["phrase"] for item in novel_expressions]
