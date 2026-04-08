@@ -1,0 +1,192 @@
+26-04-08 10:10:02.56
+24968769
+User
+File "/nix/store/iizfzmqjdfvbyx82gqw92glb5zl6m4my-python3-3.12.12/lib/python3.12/subprocess.py", line 1253, in _check_timeout
+2026-04-08 10:10:02.56
+24968769
+User
+^^^^^^^^^^^^^^^
+2026-04-08 10:10:02.56
+24968769
+User
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-04-08 10:10:02.56
+24968769
+User
+File "/nix/store/iizfzmqjdfvbyx82gqw92glb5zl6m4my-python3-3.12.12/lib/python3.12/subprocess.py", line 1209, in communicate
+2026-04-08 10:10:02.56
+24968769
+User
+stdout, stderr = self._communicate(input, endtime, timeout)
+2026-04-08 10:10:02.56
+24968769
+User
+raise TimeoutExpired(
+2026-04-08 10:10:02.56
+24968769
+User
+stdout, stderr = process.communicate(input, timeout=timeout)
+2026-04-08 10:10:02.56
+24968769
+User
+2026-04-08 01:10:02,561 [INFO] Job "_daily_job (trigger: cron[hour='10', minute='0'], next run at: 2026-04-09 10:00:00 KST)" executed successfully
+2026-04-08 10:10:02.56
+24968769
+User
+2026-04-08 01:10:02,561 [ERROR] 스케줄 오류: Traceback (most recent call last):
+2026-04-08 10:10:02.56
+24968769
+User
+subprocess.TimeoutExpired: Command '['/nix/store/sj74dzrygwdxpb54fv7zc6ry75ay4f3n-python-wrapped-0.1.0/bin/python3', 'main.py', '--source', 'sheets', '--yesterday']' timed out after 600 seconds
+2026-04-08 10:10:02.56
+24968769
+User
+File "/home/runner/workspace/server.py", line 39, in _daily_job
+2026-04-08 10:10:02.56
+24968769
+User
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-04-08 10:10:02.56
+24968769
+User
+File "/nix/store/iizfzmqjdfvbyx82gqw92glb5zl6m4my-python3-3.12.12/lib/python3.12/subprocess.py", line 550, in run
+2026-04-08 10:10:02.56
+24968769
+User
+self._check_timeout(endtime, orig_timeout, stdout, stderr)
+2026-04-08 10:10:02.56
+24968769
+User
+result = subprocess.run(
+2026-04-08 10:10:02.56
+24968769
+User
+File "/nix/store/iizfzmqjdfvbyx82gqw92glb5zl6m4my-python3-3.12.12/lib/python3.12/subprocess.py", line 2116, in _communicate
+2026-04-08 10:10:02.56
+24968769
+User
+File "/nix/store/iizfzmqjdfvbyx82gqw92glb5zl6m4my-python3-3.12.12/lib/python3.12/subprocess.py", line 2116, in _communicate
+2026-04-08 10:10:02.56
+24968769
+User
+result = subprocess.run(
+2026-04-08 10:10:02.56
+24968769
+User
+self._check_timeout(endtime, orig_timeout, stdout, stderr)
+2026-04-08 10:10:02.56
+24968769
+User
+File "/nix/store/iizfzmqjdfvbyx82gqw92glb5zl6m4my-python3-3.12.12/lib/python3.12/subprocess.py", line 550, in run
+2026-04-08 10:10:02.56
+24968769
+User
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-04-08 10:10:02.56
+24968769
+User
+File "/home/runner/workspace/server.py", line 39, in _daily_job
+2026-04-08 10:10:02.56
+24968769
+User
+subprocess.TimeoutExpired: Command '['/nix/store/sj74dzrygwdxpb54fv7zc6ry75ay4f3n-python-wrapped-0.1.0/bin/python3', 'main.py', '--source', 'sheets', '--yesterday']' timed out after 600 seconds
+2026-04-08 10:10:02.56
+24968769
+User
+2026-04-08 01:10:02,561 [ERROR] 스케줄 오류: Traceback (most recent call last):
+2026-04-08 10:10:02.56
+24968769
+User
+2026-04-08 01:10:02,561 [INFO] Job "_daily_job (trigger: cron[hour='10', minute='0'], next run at: 2026-04-09 10:00:00 KST)" executed successfully
+2026-04-08 10:10:02.56
+24968769
+User
+stdout, stderr = process.communicate(input, timeout=timeout)
+2026-04-08 10:10:02.56
+24968769
+User
+raise TimeoutExpired(
+2026-04-08 10:10:02.56
+24968769
+User
+stdout, stderr = self._communicate(input, endtime, timeout)
+2026-04-08 10:10:02.56
+24968769
+User
+File "/nix/store/iizfzmqjdfvbyx82gqw92glb5zl6m4my-python3-3.12.12/lib/python3.12/subprocess.py", line 1209, in communicate
+2026-04-08 10:10:02.56
+24968769
+User
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-04-08 10:10:02.56
+24968769
+User
+^^^^^^^^^^^^^^^
+2026-04-08 10:10:02.56
+24968769
+User
+File "/nix/store/iizfzmqjdfvbyx82gqw92glb5zl6m4my-python3-3.12.12/lib/python3.12/subprocess.py", line 1253, in _check_timeout
+2026-04-08 10:10:02.56
+24968769
+User
+File "/nix/store/iizfzmqjdfvbyx82gqw92glb5zl6m4my-python3-3.12.12/lib/python3.12/subprocess.py", line 2116, in _communicate
+2026-04-08 10:10:02.56
+24968769
+User
+result = subprocess.run(
+2026-04-08 10:10:02.56
+24968769
+User
+self._check_timeout(endtime, orig_timeout, stdout, stderr)
+2026-04-08 10:10:02.56
+24968769
+User
+File "/nix/store/iizfzmqjdfvbyx82gqw92glb5zl6m4my-python3-3.12.12/lib/python3.12/subprocess.py", line 550, in run
+2026-04-08 10:10:02.56
+24968769
+User
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-04-08 10:10:02.56
+24968769
+User
+File "/home/runner/workspace/server.py", line 39, in _daily_job
+2026-04-08 10:10:02.56
+24968769
+User
+subprocess.TimeoutExpired: Command '['/nix/store/sj74dzrygwdxpb54fv7zc6ry75ay4f3n-python-wrapped-0.1.0/bin/python3', 'main.py', '--source', 'sheets', '--yesterday']' timed out after 600 seconds
+2026-04-08 10:10:02.56
+24968769
+User
+2026-04-08 01:10:02,561 [ERROR] 스케줄 오류: Traceback (most recent call last):
+2026-04-08 10:10:02.56
+24968769
+User
+2026-04-08 01:10:02,561 [INFO] Job "_daily_job (trigger: cron[hour='10', minute='0'], next run at: 2026-04-09 10:00:00 KST)" executed successfully
+2026-04-08 10:10:02.56
+24968769
+User
+stdout, stderr = process.communicate(input, timeout=timeout)
+2026-04-08 10:10:02.56
+24968769
+User
+raise TimeoutExpired(
+2026-04-08 10:10:02.56
+24968769
+User
+stdout, stderr = self._communicate(input, endtime, timeout)
+2026-04-08 10:10:02.56
+24968769
+User
+File "/nix/store/iizfzmqjdfvbyx82gqw92glb5zl6m4my-python3-3.12.12/lib/python3.12/subprocess.py", line 1209, in communicate
+2026-04-08 10:10:02.56
+24968769
+User
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-04-08 10:10:02.56
+24968769
+User
+^^^^^^^^^^^^^^^
+2026-04-08 10:10:02.56
+24968769
+User
+File "/nix/store/iizfzmqjdfvbyx82gqw92glb5zl6m4my-python3-3.12.12/lib/python3.12

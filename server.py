@@ -40,7 +40,7 @@ def _daily_job():
             [sys.executable, "main.py", "--source", "sheets", "--yesterday"],
             capture_output=True,
             text=True,
-            timeout=600,
+            timeout=1800,
             env={**os.environ, "PYTHONUNBUFFERED": "1"},
         )
         logger.info(f"stdout:\n{result.stdout[-3000:] if len(result.stdout) > 3000 else result.stdout}")
