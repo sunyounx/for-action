@@ -82,9 +82,9 @@ def _parse_expression_json(text: str) -> list[dict]:
         for item in data:
             if not isinstance(item, dict):
                 continue
-            expr = str(item.get("expression", "")).strip()
+            expr = str(item.get("expression", "")).strip().strip("*")
             reason = str(item.get("reason", "")).strip()
-            if expr:
+            if expr and expr not in _GENERIC_EXPR_LABELS:
                 results.append({"expression": expr, "reason": reason})
         if results:
             return results
