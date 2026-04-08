@@ -242,8 +242,8 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
             today_df = full_sorted.iloc[split:]
 
     try:
-        corpus_path = update_reviews_corpus(df, brand_id=brand_id)
-        print(f"  [Corpus] 업데이트: {corpus_path.name}")
+        corpus_path = update_reviews_corpus(full_df, brand_id=brand_id)
+        print(f"  [Corpus] 업데이트: {corpus_path.name} ({len(full_df)}건)")
     except Exception as e:
         print(f"  [Corpus] 업데이트 실패: {str(e).split(chr(10))[0][:120]}")
 
