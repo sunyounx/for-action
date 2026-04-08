@@ -349,15 +349,12 @@ def send_instagram_new_posts(
         *items,
     ]
 
-    inner = _apply_labs_channel_actions(
-        {
-            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
-            "type": "AdaptiveCard",
-            "version": "1.4",
-            "body": body,
-        },
-        deep_link=deep_link,
-    )
+    inner = {
+        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+        "type": "AdaptiveCard",
+        "version": "1.4",
+        "body": body,
+    }
     card = {
         "type": "message",
         "attachments": [{
@@ -453,15 +450,12 @@ def send_instagram_daily_insights(
     if len(body) <= 1:
         return False
 
-    inner = _apply_labs_channel_actions(
-        {
-            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
-            "type": "AdaptiveCard",
-            "version": "1.4",
-            "body": body,
-        },
-        deep_link=deep_link,
-    )
+    inner = {
+        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+        "type": "AdaptiveCard",
+        "version": "1.4",
+        "body": body,
+    }
     card = {
         "type": "message",
         "attachments": [{
@@ -497,28 +491,25 @@ def send_error_to_teams(
         if (brand_label or "").strip()
         else f"[오류] 키워드 자동화 실패 ({today})"
     )
-    inner = _apply_labs_channel_actions(
-        {
-            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
-            "type": "AdaptiveCard",
-            "version": "1.4",
-            "body": [
-                {
-                    "type": "TextBlock",
-                    "size": "Large",
-                    "weight": "Bolder",
-                    "text": title,
-                    "color": "Attention",
-                },
-                {
-                    "type": "TextBlock",
-                    "text": error_message[:500],
-                    "wrap": True,
-                },
-            ],
-        },
-        deep_link=deep_link,
-    )
+    inner = {
+        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+        "type": "AdaptiveCard",
+        "version": "1.4",
+        "body": [
+            {
+                "type": "TextBlock",
+                "size": "Large",
+                "weight": "Bolder",
+                "text": title,
+                "color": "Attention",
+            },
+            {
+                "type": "TextBlock",
+                "text": error_message[:500],
+                "wrap": True,
+            },
+        ],
+    }
     card = {
         "type": "message",
         "attachments": [
