@@ -58,7 +58,7 @@ def _build_message(
     copies=None,
     brand_label: str | None = None,
     deep_link: str | None = None,
-    exclude_expressions: bool = False,
+    exclude_expressions: bool = False,  # deprecated, kept for backward compat
 ):
     """분석 결과를 Teams Adaptive Card 형식으로 구성합니다."""
     today = datetime.now().strftime("%Y-%m-%d")
@@ -124,19 +124,18 @@ def _build_message(
         body.append({"type": "Container", "separator": True, "spacing": "Medium", "items": right_col})
 
     # AI가 뽑은 인상적인 표현
-    if not exclude_expressions:
-        if "llm_expressions" in analysis_results and analysis_results["llm_expressions"]:
-            top5 = analysis_results["llm_expressions"][:10]
-            items = [
-                {
-                    "type": "TextBlock",
-                    "text": f"💎  {item['expression']}",
-                    "wrap": True,
-                    "spacing": "Small",
-                }
-                for item in top5
-            ]
-            body.append(_section("✨  오늘의 인상적인 표현", items))
+    if "llm_expressions" in analysis_results and analysis_results["llm_expressions"]:
+        top5 = analysis_results["llm_expressions"][:10]
+        items = [
+            {
+                "type": "TextBlock",
+                "text": f"💎  {item['expression']}",
+                "wrap": True,
+                "spacing": "Small",
+            }
+            for item in top5
+        ]
+        body.append(_section("✨  오늘의 인상적인 표현", items))
 
     # 의미적 신규 표현 (벡터 유사도 기반)
     if "novel_expressions" in analysis_results and analysis_results["novel_expressions"]:

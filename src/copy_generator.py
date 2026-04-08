@@ -38,6 +38,30 @@ def _call_gemini(prompt, label="Gemini"):
     return None
 
 
+_GENERIC_EXPR_LABELS = {"표현", "**표현**", "인상적인 표현", "**인상적인 표현**"}
+
+
+def _parse_expression_lines(text: str) -> list[dict]:
+    results = []
+    for line in text.split("\n"):
+        line = line.strip()
+        if not line or not line[0].isdigit():
+            continue
+        line = line.lstrip("0123456789.)")
+        parts = line.split("|", 1)
+        expr = parts[0].strip().strip('"').strip("'").strip("*")
+        reason = parts[1].strip() if len(parts) > 1 else ""
+        if expr in _GENERIC_EXPR_LABELS or expr == "표현":
+            if reason:
+                expr = reason.strip().strip('"').strip("'")
+                reason = ""
+            else:
+                continue
+        if expr:
+            results.append({"expression": expr, "reason": reason})
+    return results
+
+
 def extract_special_expressions(
     df=None,
     phrases=None,
@@ -78,17 +102,7 @@ def extract_special_expressions(
         text = _call_gemini(prompt, "표현 추출")
         if not text:
             return []
-        results = []
-        for line in text.split("\n"):
-            line = line.strip()
-            if not line or not line[0].isdigit():
-                continue
-            line = line.lstrip("0123456789.)")
-            parts = line.split("|", 1)
-            expr = parts[0].strip().strip('"').strip("'")
-            reason = parts[1].strip() if len(parts) > 1 else ""
-            if expr:
-                results.append({"expression": expr, "reason": reason})
+        results = _parse_expression_lines(text)
         return results[:top_n]
 
     # [기존] 어구 단위 기반
@@ -125,18 +139,7 @@ def extract_special_expressions(
     if not text:
         return []
 
-    results = []
-    for line in text.split("\n"):
-        line = line.strip()
-        if not line or not line[0].isdigit():
-            continue
-        line = line.lstrip("0123456789.)")
-        parts = line.split("|", 1)
-        expr = parts[0].strip().strip('"').strip("'")
-        reason = parts[1].strip() if len(parts) > 1 else ""
-        if expr:
-            results.append({"expression": expr, "reason": reason})
-
+    results = _parse_expression_lines(text)
     return results[:top_n]
 
 
