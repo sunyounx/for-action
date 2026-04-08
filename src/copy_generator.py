@@ -1,3 +1,4 @@
+import json
 import time
 
 import google.generativeai as genai
@@ -17,11 +18,11 @@ PERSONAS = {
 }
 
 
-def _call_gemini(prompt, label="Gemini"):
+def _call_gemini(prompt, label="Gemini", generation_config=None):
     """Gemini API를 호출하고, 일시적 Rate Limit 시에만 재시도합니다."""
     for attempt in range(3):
         try:
-            response = model.generate_content(prompt)
+            response = model.generate_content(prompt, generation_config=generation_config)
             return response.text.strip()
         except Exception as e:
             err_str = str(e)
@@ -41,7 +42,7 @@ def _call_gemini(prompt, label="Gemini"):
 _GENERIC_EXPR_LABELS = {"표현", "**표현**", "인상적인 표현", "**인상적인 표현**"}
 
 
-def _parse_expression_lines(text: str) -> list[dict]:
+def _parse_expression_lines_legacy(text: str) -> list[dict]:
     results = []
     for line in text.split("\n"):
         line = line.strip()
@@ -60,6 +61,36 @@ def _parse_expression_lines(text: str) -> list[dict]:
         if expr:
             results.append({"expression": expr, "reason": reason})
     return results
+
+
+def _parse_expression_json(text: str) -> list[dict]:
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        first_nl = cleaned.find("\n")
+        last_fence = cleaned.rfind("```", 3)
+        if first_nl != -1 and last_fence > first_nl:
+            cleaned = cleaned[first_nl + 1:last_fence].strip()
+    try:
+        data = json.loads(cleaned)
+        if isinstance(data, dict) and len(data) == 1:
+            val = next(iter(data.values()))
+            if isinstance(val, list):
+                data = val
+        if not isinstance(data, list):
+            raise ValueError("not a list")
+        results = []
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            expr = str(item.get("expression", "")).strip()
+            reason = str(item.get("reason", "")).strip()
+            if expr:
+                results.append({"expression": expr, "reason": reason})
+        if results:
+            return results
+    except (json.JSONDecodeError, ValueError, TypeError) as e:
+        print(f"  [표현 파서] JSON 파싱 실패 → 텍스트 fallback: {e}")
+    return _parse_expression_lines_legacy(text)
 
 
 def extract_special_expressions(
@@ -91,18 +122,17 @@ def extract_special_expressions(
 - 생생한 비유, 감탄, 감정 표현
 - 개인적 스토리가 담긴 문장
 
-출력 형식 (반드시 이 형식을 지켜주세요):
-1. 표현 | 선정이유
-2. 표현 | 선정이유
-...
+반드시 아래 JSON 배열 형식으로만 출력하세요. 다른 텍스트 없이 JSON만 출력하세요:
+[{{"expression": "실제 표현 텍스트", "reason": "선정이유"}}, ...]
 
 ---
 리뷰 목록:
 {review_block}"""
-        text = _call_gemini(prompt, "표현 추출")
+        _expr_gen_config = genai.GenerationConfig(response_mime_type="application/json")
+        text = _call_gemini(prompt, "표현 추출", generation_config=_expr_gen_config)
         if not text:
             return []
-        results = _parse_expression_lines(text)
+        results = _parse_expression_json(text)
         return results[:top_n]
 
     # [기존] 어구 단위 기반
@@ -126,20 +156,19 @@ def extract_special_expressions(
 - 생생한 비유, 감탄, 감정 표현
 - 개인적 스토리가 담긴 문장
 
-출력 형식 (반드시 이 형식을 지켜주세요):
-1. 표현 | 선정이유
-2. 표현 | 선정이유
-...
+반드시 아래 JSON 배열 형식으로만 출력하세요. 다른 텍스트 없이 JSON만 출력하세요:
+[{{"expression": "실제 표현 텍스트", "reason": "선정이유"}}, ...]
 
 ---
 어구 목록:
 {phrase_block}"""
 
-    text = _call_gemini(prompt, "표현 추출")
+    _expr_gen_config = genai.GenerationConfig(response_mime_type="application/json")
+    text = _call_gemini(prompt, "표현 추출", generation_config=_expr_gen_config)
     if not text:
         return []
 
-    results = _parse_expression_lines(text)
+    results = _parse_expression_json(text)
     return results[:top_n]
 
 
