@@ -43,9 +43,13 @@ def _daily_job():
             timeout=1800,
             env={**os.environ, "PYTHONUNBUFFERED": "1"},
         )
-        logger.info(f"stdout:\n{result.stdout[-3000:] if len(result.stdout) > 3000 else result.stdout}")
+        stdout = result.stdout or ""
+        chunk = 8000
+        for i in range(0, len(stdout), chunk):
+            part = i // chunk + 1
+            logger.info(f"stdout[{part}]:\n{stdout[i:i+chunk]}")
         if result.stderr:
-            logger.warning(f"stderr:\n{result.stderr[-2000:] if len(result.stderr) > 2000 else result.stderr}")
+            logger.warning(f"stderr:\n{result.stderr[-3000:] if len(result.stderr) > 3000 else result.stderr}")
 
         if result.returncode != 0:
             raise RuntimeError(f"main.py exited with code {result.returncode}")
