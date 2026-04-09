@@ -43,7 +43,7 @@ def _daily_job(no_chat=False):
             cmd,
             capture_output=True,
             text=True,
-            timeout=1800,
+            timeout=3600,
             env={**os.environ, "PYTHONUNBUFFERED": "1"},
         )
         stdout = result.stdout or ""
