@@ -9,6 +9,7 @@ from src.copy_persona import copy_persona_prompt_for_brand, extract_legal_guide_
 
 genai.configure(api_key=GEMINI_API_KEY)
 model = genai.GenerativeModel("gemini-2.5-flash")
+model_fast = genai.GenerativeModel("gemini-2.0-flash")
 
 PERSONAS = {
     "20대 여성 인스타그램": "20대 여성이 인스타그램에서 쓸 법한 캐주얼하고 감성적인 말투. 이모지와 줄임말 자연스럽게 사용.",
@@ -18,11 +19,12 @@ PERSONAS = {
 }
 
 
-def _call_gemini(prompt, label="Gemini", generation_config=None):
+def _call_gemini(prompt, label="Gemini", generation_config=None, use_model=None):
     """Gemini API를 호출하고, 일시적 Rate Limit 시에만 재시도합니다."""
+    target_model = use_model or model
     for attempt in range(3):
         try:
-            response = model.generate_content(prompt, generation_config=generation_config)
+            response = target_model.generate_content(prompt, generation_config=generation_config)
             return response.text.strip()
         except Exception as e:
             err_str = str(e)
@@ -129,7 +131,7 @@ def extract_special_expressions(
 리뷰 목록:
 {review_block}"""
         _expr_gen_config = genai.GenerationConfig(response_mime_type="application/json")
-        text = _call_gemini(prompt, "표현 추출", generation_config=_expr_gen_config)
+        text = _call_gemini(prompt, "표현 추출", generation_config=_expr_gen_config, use_model=model_fast)
         if not text:
             return []
         results = _parse_expression_json(text)
@@ -164,7 +166,7 @@ def extract_special_expressions(
 {phrase_block}"""
 
     _expr_gen_config = genai.GenerationConfig(response_mime_type="application/json")
-    text = _call_gemini(prompt, "표현 추출", generation_config=_expr_gen_config)
+    text = _call_gemini(prompt, "표현 추출", generation_config=_expr_gen_config, use_model=model_fast)
     if not text:
         return []
 

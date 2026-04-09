@@ -16,6 +16,7 @@ from src.subtitle_extractor import extract_subtitles_from_video, extract_text_fr
 
 genai.configure(api_key=GEMINI_API_KEY)
 model = genai.GenerativeModel("gemini-2.5-flash")
+model_fast = genai.GenerativeModel("gemini-2.0-flash")
 
 # pydub ffmpeg 경로
 def _setup_ffmpeg_path():
@@ -84,10 +85,11 @@ TREND_EXPRESSIONS_PROMPT = """아래는 인스타그램 게시물에서 추출�
 """
 
 
-def _call_gemini(contents, label="Gemini"):
+def _call_gemini(contents, label="Gemini", use_model=None):
+    target_model = use_model or model
     for attempt in range(3):
         try:
-            response = model.generate_content(contents)
+            response = target_model.generate_content(contents)
             return response.text.strip() if response.text else None
         except Exception as e:
             err_str = str(e)
@@ -148,7 +150,7 @@ def get_audio_transcript(audio_path: Path) -> str | None:
     try:
         uploaded = genai.upload_file(str(audio_path), mime_type="audio/mpeg")
         _wait_gemini_file_active(uploaded, timeout_s=60, poll_s=2.0)
-        return _call_gemini([uploaded, TRANSCRIPT_PROMPT], label="Gemini Audio 전사")
+        return _call_gemini([uploaded, TRANSCRIPT_PROMPT], label="Gemini Audio 전사", use_model=model_fast)
     except Exception as e:
         print(f"  [Gemini Audio 전사] 오류: {e}")
         return None
@@ -164,7 +166,7 @@ def extract_video_text_via_gemini(video_path: Path) -> str | None:
     try:
         uploaded = genai.upload_file(str(video_path), mime_type=mime_type)
         _wait_gemini_file_active(uploaded, timeout_s=120, poll_s=3.0)
-        return _call_gemini([uploaded, VIDEO_TEXT_PROMPT], label="Gemini Video 전사+OCR")
+        return _call_gemini([uploaded, VIDEO_TEXT_PROMPT], label="Gemini Video 전사+OCR", use_model=model_fast)
     except Exception as e:
         print(f"  [Gemini Video] 오류: {e}")
         return None
@@ -289,7 +291,7 @@ def extract_trend_expressions(reviews: list[str], top_n: int = 10) -> list[dict]
         return []
     text_block = "\n".join(f"- {str(r)[:500]}" for r in reviews[:80])
     prompt = TREND_EXPRESSIONS_PROMPT.format(top_n=top_n, text_block=text_block)
-    text = _call_gemini(prompt, label="트렌드 어구 추출")
+    text = _call_gemini(prompt, label="트렌드 어구 추출", use_model=model_fast)
     if not text:
         return []
     results = []
