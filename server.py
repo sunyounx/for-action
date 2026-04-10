@@ -35,41 +35,48 @@ def _daily_job(no_chat=False):
 
     logger.info(f"스케줄 실행 시작: {_now_kst().strftime('%Y-%m-%d %H:%M:%S KST')}")
 
-    try:
-        cmd = [sys.executable, "main.py", "--source", "sheets", "--yesterday"]
-        if no_chat:
-            cmd.append("--no-chat")
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=3600,
-            env={**os.environ, "PYTHONUNBUFFERED": "1"},
-        )
-        stdout = result.stdout or ""
-        chunk = 8000
-        for i in range(0, len(stdout), chunk):
-            part = i // chunk + 1
-            logger.info(f"stdout[{part}]:\n{stdout[i:i+chunk]}")
-        if result.stderr:
-            logger.warning(f"stderr:\n{result.stderr[-3000:] if len(result.stderr) > 3000 else result.stderr}")
+    def _run():
+        try:
+            cmd = [sys.executable, "main.py", "--source", "sheets", "--yesterday"]
+            if no_chat:
+                cmd.append("--no-chat")
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                env={**os.environ, "PYTHONUNBUFFERED": "1"},
+            )
+            stdout_lines = []
+            for line in proc.stdout:
+                line = line.rstrip("\n")
+                stdout_lines.append(line)
+                logger.info(f"[pipeline] {line}")
+            proc.wait(timeout=3600)
 
-        if result.returncode != 0:
-            raise RuntimeError(f"main.py exited with code {result.returncode}")
+            stderr = proc.stderr.read() if proc.stderr else ""
+            if stderr:
+                logger.warning(f"stderr:\n{stderr[-3000:]}")
 
-        with _lock:
-            now = _now_kst().isoformat()
-            last_run["reviews"] = now
-            last_run["instagram"] = now
-            last_run["status"] = "success"
-            last_run["error"] = None
-        logger.info(f"스케줄 실행 완료: {_now_kst().strftime('%Y-%m-%d %H:%M:%S KST')}")
+            if proc.returncode != 0:
+                raise RuntimeError(f"main.py exited with code {proc.returncode}")
 
-    except Exception as e:
-        logger.error(f"스케줄 오류: {traceback.format_exc()}")
-        with _lock:
-            last_run["status"] = "error"
-            last_run["error"] = str(e)
+            with _lock:
+                now = _now_kst().isoformat()
+                last_run["reviews"] = now
+                last_run["instagram"] = now
+                last_run["status"] = "success"
+                last_run["error"] = None
+            logger.info(f"스케줄 실행 완료: {_now_kst().strftime('%Y-%m-%d %H:%M:%S KST')}")
+
+        except Exception as e:
+            logger.error(f"스케줄 오류: {traceback.format_exc()}")
+            with _lock:
+                last_run["status"] = "error"
+                last_run["error"] = str(e)
+
+    t = threading.Thread(target=_run, daemon=True)
+    t.start()
 
 
 def _refresh_token_job():
