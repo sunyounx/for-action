@@ -274,6 +274,8 @@ def send_expressions_to_chat(
     try:
         payload = json.dumps(card)
         print(f"  [Expressions card] payload size: {len(payload):,} bytes")
+        if len(payload) > 28000:
+            print("  [경고] payload 28KB 초과")
         response = requests.post(
             url,
             data=payload,
@@ -607,6 +609,8 @@ def send_to_teams(
     try:
         payload = json.dumps(card)
         print(f"  [Card] payload size: {len(payload):,} bytes")
+        if len(payload) > 28000:
+            print("  [경고] payload 28KB 초과")
         response = requests.post(
             url,
             data=payload,

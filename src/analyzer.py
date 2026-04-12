@@ -326,6 +326,8 @@ def _compute_phrase_idf(all_review_phrases):
     """
     import math
     n_docs = len(all_review_phrases)
+    if n_docs == 0:
+        return {}
     phrase_doc_count = Counter()
     for phrases in all_review_phrases:
         for p in set(phrases):

@@ -247,14 +247,14 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
     except Exception as e:
         print(f"  [Corpus] 업데이트 실패: {str(e).split(chr(10))[0][:120]}")
 
-    if args.init_embeddings or (
-        not embedding_store.has_vectors()
-        and historical_df is not None
-    ):
+    if args.init_embeddings:
         _bootstrap_embeddings(full_df, today_df)
-        if args.init_embeddings:
-            print("\n임베딩 초기화 완료.")
-            return True
+        print("\n임베딩 초기화 완료.")
+        return True
+
+    if not embedding_store.has_vectors():
+        print("  [경고] phrase_vectors가 비어 있습니다. 신규 표현 탐지를 건너뜁니다.")
+        print("  [경고] 초기화하려면: python main.py --init-embeddings --source sheets")
 
     print(f"\n[ Phase 2 · {blabel} ] 전처리")
     print("-" * 40)

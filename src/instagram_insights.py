@@ -147,6 +147,7 @@ def _wait_gemini_file_active(uploaded, timeout_s: int = 60, poll_s: float = 2.0)
 
 
 def get_audio_transcript(audio_path: Path) -> str | None:
+    uploaded = None
     try:
         uploaded = genai.upload_file(str(audio_path), mime_type="audio/mpeg")
         _wait_gemini_file_active(uploaded, timeout_s=60, poll_s=2.0)
@@ -154,6 +155,12 @@ def get_audio_transcript(audio_path: Path) -> str | None:
     except Exception as e:
         print(f"  [Gemini Audio 전사] 오류: {e}")
         return None
+    finally:
+        if uploaded:
+            try:
+                genai.delete_file(uploaded.name)
+            except Exception:
+                pass
 
 
 def extract_video_text_via_gemini(video_path: Path) -> str | None:
@@ -163,6 +170,7 @@ def extract_video_text_via_gemini(video_path: Path) -> str | None:
     suffix = video_path.suffix.lower()
     mime_map = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}
     mime_type = mime_map.get(suffix, "video/mp4")
+    uploaded = None
     try:
         uploaded = genai.upload_file(str(video_path), mime_type=mime_type)
         _wait_gemini_file_active(uploaded, timeout_s=120, poll_s=3.0)
@@ -170,6 +178,12 @@ def extract_video_text_via_gemini(video_path: Path) -> str | None:
     except Exception as e:
         print(f"  [Gemini Video] 오류: {e}")
         return None
+    finally:
+        if uploaded:
+            try:
+                genai.delete_file(uploaded.name)
+            except Exception:
+                pass
 
 
 def extract_content_text_for_post(row: dict, data_dir: Path) -> str:
@@ -196,10 +210,11 @@ def extract_content_text_for_post(row: dict, data_dir: Path) -> str:
                     transcript = ""
                     audio_path = extract_audio_from_video(full_path)
                     if audio_path:
-                        transcript = get_audio_transcript(audio_path) or ""
-                        if audio_path.exists():
+                        try:
+                            transcript = get_audio_transcript(audio_path) or ""
+                        finally:
                             try:
-                                audio_path.unlink()
+                                audio_path.unlink(missing_ok=True)
                             except Exception:
                                 pass
                     if transcript:
@@ -225,7 +240,11 @@ def extract_content_for_all_posts(posts_df: pd.DataFrame, max_workers: int = 3) 
         futures = {ex.submit(extract_content_text_for_post, r, DATA_DIR): i for i, r in enumerate(rows)}
         for f in as_completed(futures):
             i = futures[f]
-            texts[i] = f.result()
+            try:
+                texts[i] = f.result()
+            except Exception as e:
+                print(f"  [content_extract] 게시물 {i} 실패: {str(e).split(chr(10))[0][:120]}")
+                texts[i] = ""
     df["content_text"] = texts
     return df
 

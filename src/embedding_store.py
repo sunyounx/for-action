@@ -38,11 +38,20 @@ def _load_vectors():
 
 def _save_vectors(data):
     blob = pickle.dumps(data)
-    db.execute("DELETE FROM phrase_vectors")
-    db.execute(
-        "INSERT INTO phrase_vectors (data) VALUES (%s)",
-        (blob,),
-    )
+    conn = db.get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM phrase_vectors")
+            cur.execute(
+                "INSERT INTO phrase_vectors (data) VALUES (%s)",
+                (blob,),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        db.put_conn(conn)
 
 
 def _load_shown():

@@ -84,8 +84,8 @@ def get_conn():
 def put_conn(conn):
     try:
         _get_pool().putconn(conn)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("put_conn 실패: %s", e)
 
 
 def _is_retryable(exc: Exception) -> bool:

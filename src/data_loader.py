@@ -285,6 +285,14 @@ def _parse_date_col(series: pd.Series) -> pd.Series:
         )
         parsed = parsed.copy()
         parsed.loc[mask] = pd.to_datetime(normalized, errors="coerce")
+
+    # 최종 파싱 실패 건수 경고
+    final_failed = parsed.isna() & series.notna() & (series.astype(str).str.strip() != "")
+    if final_failed.any():
+        n_failed = final_failed.sum()
+        samples = series[final_failed].head(3).tolist()
+        print(f"  [경고] 날짜 파싱 실패 {n_failed}건 (예: {samples})")
+
     return parsed
 
 
@@ -392,7 +400,15 @@ def _load_reviews_cache(cache_key: str | None = None):
         df = _pickle.loads(bytes(blob))
         meta = {"updated_at": updated_at, "row_count": row_count}
         return df, meta
-    except Exception:
+    except Exception as e:
+        print(f"  [캐시] 로드 실패 (cache_key={ck}): {e}")
+        try:
+            db.execute(
+                "DELETE FROM reviews_cache WHERE cache_key = %s", (ck,)
+            )
+            print("  [캐시] 깨진 캐시 삭제 완료")
+        except Exception:
+            pass
         return None, None
 
 

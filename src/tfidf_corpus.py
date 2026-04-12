@@ -213,7 +213,8 @@ def load_instagram_corpus_tokens() -> list[str]:
         )
         _insta_tokens_cache = [r[0] for r in rows]
         return _insta_tokens_cache
-    except Exception:
+    except Exception as e:
+        print(f"  [Corpus] instagram_corpus 로드 실패: {e}")
         return []
 
 
@@ -232,7 +233,8 @@ def load_reviews_corpus_tokens(brand_id: str | None = None) -> list[str]:
         else:
             _review_tokens_cache = tokens
         return tokens
-    except Exception:
+    except Exception as e:
+        print(f"  [Corpus] reviews_corpus 로드 실패: {e}")
         return []
 
 
@@ -251,5 +253,6 @@ def load_reviews_corpus_df(brand_id: str | None = None, exclude_doc_ids: set[str
         if exclude_doc_ids:
             df = df[~df["doc_id"].isin(exclude_doc_ids)]
         return df
-    except Exception:
+    except Exception as e:
+        print(f"  [Corpus] reviews_corpus_df 로드 실패: {e}")
         return pd.DataFrame(columns=["doc_id", "tokens"])
