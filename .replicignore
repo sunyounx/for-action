@@ -1,0 +1,6 @@
+data/insta_media/
+data/*.pkl
+data/*.parquet
+data/*.csv
+data/*.txt
+data/*.json

@@ -72,3 +72,7 @@ Thumbs.db
 *.wmv
 
 .cursorrules
+
+# Large cache files (deployment bundle 제외)
+data/insta_media/
+*.pkl
