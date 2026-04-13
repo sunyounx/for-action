@@ -36,6 +36,7 @@ run = [
   "server:app",
 ]
 cron = "0 2 * * *"
+build = ["pip", "install", "-r", "requirements.txt"]
 
 [agent]
 expertMode = true
