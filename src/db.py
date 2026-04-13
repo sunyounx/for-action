@@ -32,7 +32,7 @@ def _get_pool() -> psycopg2.pool.SimpleConnectionPool:
             5,
             url,
             keepalives=1,
-            keepalives_idle=300,
+            keepalives_idle=60,  # 300 → 60
             keepalives_interval=30,
             keepalives_count=5,
         )
