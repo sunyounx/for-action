@@ -9,11 +9,52 @@ from pathlib import Path
 import pandas as pd
 
 from src.config import BASE_DIR, INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_USER_ID, INSTAGRAM_TARGETS, TEAMS_WEBHOOK_URL
-from src.instagram_client import fetch_posts_by_date
+from src.instagram_client import fetch_posts_by_date, INSTA_MEDIA_DIR
 from src.instagram_insights import extract_insights_for_posts, pick_top_for_teams
 from src.notifier import send_instagram_daily_insights
 
 KST = timezone(timedelta(hours=9))
+
+
+def _cleanup_insta_media(targets: list[str] | None = None):
+    """인사이트 추출·전송 완료 후 다운로드한 미디어 파일을 삭제하여 디스크 공간을 확보합니다."""
+    if not INSTA_MEDIA_DIR.exists():
+        return
+    try:
+        removed = 0
+        freed_bytes = 0
+        dirs_to_clean = []
+        if targets:
+            for account in targets:
+                d = INSTA_MEDIA_DIR / account
+                if d.resolve().parent != INSTA_MEDIA_DIR.resolve():
+                    continue
+                if d.is_dir():
+                    dirs_to_clean.append(d)
+        else:
+            dirs_to_clean = [d for d in INSTA_MEDIA_DIR.iterdir() if d.is_dir()]
+
+        for account_dir in dirs_to_clean:
+            for f in account_dir.iterdir():
+                try:
+                    if f.is_file():
+                        freed_bytes += f.stat().st_size
+                        f.unlink(missing_ok=True)
+                        removed += 1
+                except Exception:
+                    pass
+            try:
+                account_dir.rmdir()
+            except OSError:
+                pass
+
+        if removed > 0:
+            freed_mb = freed_bytes / (1024 * 1024)
+            print(f"  [미디어 정리] {removed}개 파일 삭제 ({freed_mb:.1f}MB 확보)")
+        else:
+            print("  [미디어 정리] 삭제할 파일 없음")
+    except Exception as e:
+        print(f"  [미디어 정리] 오류 (무시): {e}")
 
 
 def parse_args():
@@ -89,6 +130,21 @@ def run_instagram_daily_for_date(
     t_fetch = time.perf_counter() - t0
     print(f"  [소요] fetch_posts_by_date: {t_fetch:.1f}초")
 
+    try:
+        return _run_insights_and_send(
+            daily_df, targets, target_date, save_keywords,
+            teams_webhook_url, title_override, deep_link, brand_id,
+            t_fetch,
+        )
+    finally:
+        _cleanup_insta_media(targets)
+
+
+def _run_insights_and_send(
+    daily_df, targets, target_date, save_keywords,
+    teams_webhook_url, title_override, deep_link, brand_id,
+    t_fetch,
+) -> bool:
     if daily_df.empty:
         print("  당일 게시물 없음. 종료.")
         return False
@@ -96,7 +152,7 @@ def run_instagram_daily_for_date(
     print(f"\n  {target_date} 올라온 게시물 {len(daily_df)}건")
     print("  인사이트 추출 중...")
     t0 = time.perf_counter()
-    keyword_top_n = None if save_keywords else 15  # None = 전체 키워드
+    keyword_top_n = None if save_keywords else 15
     insights = extract_insights_for_posts(
         daily_df, keyword_top_n=keyword_top_n, brand_id=brand_id
     )
