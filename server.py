@@ -43,7 +43,7 @@ def _daily_job(no_chat=False):
             proc = subprocess.Popen(
                 cmd,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
                 text=True,
                 env={**os.environ, "PYTHONUNBUFFERED": "1"},
             )
@@ -53,10 +53,6 @@ def _daily_job(no_chat=False):
                 stdout_lines.append(line)
                 logger.info(f"[pipeline] {line}")
             proc.wait(timeout=3600)
-
-            stderr = proc.stderr.read() if proc.stderr else ""
-            if stderr:
-                logger.warning(f"stderr:\n{stderr[-3000:]}")
 
             if proc.returncode != 0:
                 raise RuntimeError(f"main.py exited with code {proc.returncode}")
