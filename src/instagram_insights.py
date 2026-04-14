@@ -187,7 +187,8 @@ def extract_video_text_via_gemini(video_path: Path) -> str | None:
 
 
 def extract_content_text_for_post(row: dict, data_dir: Path) -> str:
-    """게시물 1건에서 텍스트 추출 (캡션 + 전사 + OCR)."""
+    """게시물 1건에서 텍스트 추출 (캡션 + 전사 + OCR).
+    추출 완료 후 로컬 미디어 파일을 즉시 삭제하여 디스크 공간을 확보합니다."""
     parts = []
     caption = str(row.get("caption", "") or "").strip()
     if caption:
@@ -197,36 +198,43 @@ def extract_content_text_for_post(row: dict, data_dir: Path) -> str:
     media_type = str(row.get("media_type", "")).upper()
     full_path = data_dir / local_path if local_path else None
 
-    if full_path and full_path.exists():
-        if media_type == "VIDEO":
-            if INSTAGRAM_VIDEO_MODE == "gemini":
-                text = extract_video_text_via_gemini(full_path)
-                if text:
-                    parts.append(text.strip())
-            else:
-                use_transcript = INSTAGRAM_VIDEO_MODE in ("transcript", "both")
-                use_ocr = INSTAGRAM_VIDEO_MODE in ("ocr", "both")
-                if use_transcript:
-                    transcript = ""
-                    audio_path = extract_audio_from_video(full_path)
-                    if audio_path:
-                        try:
-                            transcript = get_audio_transcript(audio_path) or ""
-                        finally:
+    try:
+        if full_path and full_path.exists():
+            if media_type == "VIDEO":
+                if INSTAGRAM_VIDEO_MODE == "gemini":
+                    text = extract_video_text_via_gemini(full_path)
+                    if text:
+                        parts.append(text.strip())
+                else:
+                    use_transcript = INSTAGRAM_VIDEO_MODE in ("transcript", "both")
+                    use_ocr = INSTAGRAM_VIDEO_MODE in ("ocr", "both")
+                    if use_transcript:
+                        transcript = ""
+                        audio_path = extract_audio_from_video(full_path)
+                        if audio_path:
                             try:
-                                audio_path.unlink(missing_ok=True)
-                            except Exception:
-                                pass
-                    if transcript:
-                        parts.append(transcript.strip())
-                if use_ocr:
-                    subtitles = extract_subtitles_from_video(full_path, fps=0.5)
-                    if subtitles:
-                        parts.append(subtitles.strip())
-        elif media_type == "IMAGE":
-            ocr_text = extract_text_from_image(full_path)
-            if ocr_text:
-                parts.append(ocr_text.strip())
+                                transcript = get_audio_transcript(audio_path) or ""
+                            finally:
+                                try:
+                                    audio_path.unlink(missing_ok=True)
+                                except Exception:
+                                    pass
+                        if transcript:
+                            parts.append(transcript.strip())
+                    if use_ocr:
+                        subtitles = extract_subtitles_from_video(full_path, fps=0.5)
+                        if subtitles:
+                            parts.append(subtitles.strip())
+            elif media_type == "IMAGE":
+                ocr_text = extract_text_from_image(full_path)
+                if ocr_text:
+                    parts.append(ocr_text.strip())
+    finally:
+        if full_path and full_path.exists():
+            try:
+                full_path.unlink(missing_ok=True)
+            except Exception:
+                pass
 
     return "\n".join(parts).strip()
 
