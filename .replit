@@ -46,7 +46,7 @@ expertMode = true
 [userenv.shared]
 GOOGLE_OAUTH_CLIENT_ID = "88789469459-7rvgl10gb5dcvtvo9er76s4lansb6sp2.apps.googleusercontent.com"
 GOOGLE_OAUTH_CLIENT_SECRET = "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"
-GOOGLE_OAUTH_REFRESH_TOKEN = "1//0e4S83xmGJq2tCgYIARAAGA4SNwF-L9IrkSqiIqhrYH_8zvLwI-LH6cs4QLC16mUAZRjU_4B9T1pZ6fo64rNBcLXuUydDOdrsNWQ"
+GOOGLE_OAUTH_REFRESH_TOKEN = "1//0egt1myTxhSUECgYIARAAGA4SNwF-L9Irxo-MGxm5AA51bYZUpsbhg0wgb-PU1y9aFP_C497MQwDOMRfCKRHZpRdO-bzQg50tM04"
 TEAMS_WEBHOOK_URL_NOTIFY = "https://default2a636433b7604cff9c215f3123e959.10.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/2ee2e457b357427c889d747e6352af17/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=ozz703YzvurSijT3fXXDKHvZqeMMHyp7ZMweF-regz0"
 LABS_DEEP_LINK = "https://teams.microsoft.com/l/channel/19%3AqddRDTLNGun9zeO3j1XlGP-IsejBk1075Wk_-w2oDoc1%40thread.tacv2/%EC%97%90%EC%9D%B4%EC%A7%80%EC%97%A3%EB%9E%A9%EC%8A%A4?groupId=39e1ae74-a2b3-4e8a-8d90-36c13fc4fc8a&tenantId=2a636433-b760-4cff-9c21-5f3123e95910"
 INSTAGRAM_ACCESS_TOKEN = "EAAXS7D2RLa8BRBqk11NOKjN06phrUEUriK2YCiyuRNNQj5VzHZAq3NAJ6ayYZAMGra7S84qvwIWZCqGo68TZCJL44Kne4eIus6i3jEt6oP0LvzVKxPWs0WuswXjJTRFz0lL1Ht4G3ZBxu1TZB8NMXsuh40Sh8EgeDhJrcw3GKKt2LHsiqzo0WxBs8nh3qY"
