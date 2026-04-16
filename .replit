@@ -36,19 +36,13 @@ run = [
   "server:app",
 ]
 cron = "0 2 * * *"
-build = ["pip", "install", "-r", "requirements.txt"]
+
 
 [agent]
 expertMode = true
 
 [userenv]
 
-deploymentTarget = "autoscale"
-build = [
-  "sh",
-  "-c",
-  "pip install -r requirements.txt && python -c \"from sentence_transformers import SentenceTransformer; m = SentenceTransformer('jhgan/ko-sroberta-multitask'); m.save('models/ko-sroberta-multitask')\"",
-]
 [userenv.shared]
 GOOGLE_OAUTH_CLIENT_ID = "88789469459-7rvgl10gb5dcvtvo9er76s4lansb6sp2.apps.googleusercontent.com"
 GOOGLE_OAUTH_CLIENT_SECRET = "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"
