@@ -18,6 +18,9 @@ __pycache__/
 .venv/
 venv/
 
+# Sentence-transformers cache (Replit / local; not in Git)
+models/
+
 # Environment variables
 .env
 

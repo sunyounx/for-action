@@ -4,6 +4,7 @@
 오늘 어구와의 코사인 유사도를 비교하여 의미적으로 새로운 표현을 탐지합니다.
 """
 
+import os
 import pickle
 import warnings
 from datetime import datetime
@@ -14,16 +15,23 @@ from src import db
 
 SIMILARITY_THRESHOLD = 0.7
 
+MODEL_DIR = os.path.join(os.path.dirname(__file__), "..", "models", "ko-sroberta-multitask")
+
 _model = None
 
 
 def _get_model():
-    """ko-sroberta 모델을 lazy-load합니다."""
+    """ko-sroberta 모델을 lazy-load합니다. 로컬 캐시가 있으면 우선 사용합니다."""
     global _model
     if _model is None:
         warnings.filterwarnings("ignore", category=FutureWarning)
         from sentence_transformers import SentenceTransformer
-        _model = SentenceTransformer("jhgan/ko-sroberta-multitask")
+
+        if os.path.exists(MODEL_DIR):
+            _model = SentenceTransformer(MODEL_DIR)
+        else:
+            _model = SentenceTransformer("jhgan/ko-sroberta-multitask")
+            _model.save(MODEL_DIR)
     return _model
 
 
