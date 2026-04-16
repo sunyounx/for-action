@@ -331,6 +331,38 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
         brand_label=brand_label,
     )
     print(f"  ⏱ Phase 5 (Teams): {time.perf_counter() - t0:.1f}초")
+
+    if use_date_filter:
+        sheet_date_str = target
+    else:
+        try:
+            if "date" in df.columns and len(df) > 0:
+                sheet_date_str = (
+                    pd.to_datetime(df["date"], errors="coerce").dropna().max().strftime("%Y-%m-%d")
+                )
+            else:
+                sheet_date_str = datetime.now(KST).strftime("%Y-%m-%d")
+        except Exception:
+            sheet_date_str = datetime.now(KST).strftime("%Y-%m-%d")
+
+    try:
+        from src.sheets_writer import append_daily_results
+
+        sheets_auth = None
+        if brand:
+            sa = (brand.get("sheets_auth") or "").strip().lower()
+            if sa in ("oauth", "service_account"):
+                sheets_auth = sa
+        if append_daily_results(
+            brand_id=brand_id,
+            results=results,
+            date_str=sheet_date_str,
+            auth_method=sheets_auth,
+        ):
+            print("  [Sheets] 적재 완료")
+    except Exception as e:
+        print(f"  [Sheets] 적재 실패: {e}")
+
     no_chat = getattr(args, "no_chat", False)
     notify_wh = (notify_link or TEAMS_WEBHOOK_URL_NOTIFY or "").strip()
     split_expr = bool(brand.get("expressions_to_chat")) if brand else False

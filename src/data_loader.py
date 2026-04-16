@@ -32,9 +32,52 @@ REVIEWS_CACHE_PATH = DATA_DIR / "reviews_cache.parquet"
 REVIEWS_META_PATH = DATA_DIR / "reviews_meta.json"
 
 SCOPES = [
-    "https://www.googleapis.com/auth/spreadsheets.readonly",
+    "https://www.googleapis.com/auth/spreadsheets",
     "https://www.googleapis.com/auth/drive.readonly",
 ]
+
+
+def get_gspread_client(
+    auth_method: str | None = None,
+    *,
+    log_url: str | None = None,
+) -> gspread.Client:
+    """OAuth 또는 서비스 계정으로 gspread Client를 반환합니다 (`load_from_sheets`와 동일 규칙).
+
+    Args:
+        auth_method: "oauth" | "service_account" | None. None이면 refresh_token 있으면 OAuth.
+        log_url: 지정 시 `_log_google_sheets_actor`에 전달할 스프레드시트 URL.
+    """
+    auth_method = (auth_method or "").strip().lower()
+    if not auth_method:
+        auth_method = "oauth" if GOOGLE_OAUTH_REFRESH_TOKEN else "service_account"
+
+    if auth_method == "oauth":
+        if not GOOGLE_OAUTH_REFRESH_TOKEN or not GOOGLE_OAUTH_CLIENT_ID or not GOOGLE_OAUTH_CLIENT_SECRET:
+            raise ValueError("OAuth auth_method='oauth'인데 GOOGLE_OAUTH_* 값이 .env에 없습니다.")
+
+        oauth_creds = OAuthCredentials(
+            token=None,
+            refresh_token=GOOGLE_OAUTH_REFRESH_TOKEN,
+            token_uri=GOOGLE_OAUTH_TOKEN_URI,
+            client_id=GOOGLE_OAUTH_CLIENT_ID,
+            client_secret=GOOGLE_OAUTH_CLIENT_SECRET,
+            scopes=GOOGLE_OAUTH_SCOPES or None,
+        )
+        oauth_creds.refresh(Request())
+        client = gspread.authorize(oauth_creds)
+        if log_url:
+            _log_google_sheets_actor("oauth", url=log_url, oauth_creds=oauth_creds)
+    else:
+        cred_path = BASE_DIR / GOOGLE_CREDENTIALS_PATH
+        if not cred_path.exists():
+            raise FileNotFoundError(f"서비스 계정 키 파일을 찾을 수 없습니다: {cred_path}")
+
+        credentials = Credentials.from_service_account_file(str(cred_path), scopes=SCOPES)
+        client = gspread.authorize(credentials)
+        if log_url:
+            _log_google_sheets_actor("service_account", url=log_url, service_account_path=cred_path)
+    return client
 
 
 def _log_google_sheets_actor(
@@ -208,34 +251,7 @@ def load_from_sheets(url=None, worksheet_name=None, auth_method: str | None = No
     if not url:
         raise ValueError("GOOGLE_SHEETS_URL이 설정되지 않았습니다. .env 파일을 확인하세요.")
 
-    auth_method = (auth_method or "").strip().lower()
-    if not auth_method:
-        auth_method = "oauth" if GOOGLE_OAUTH_REFRESH_TOKEN else "service_account"
-
-    if auth_method == "oauth":
-        if not GOOGLE_OAUTH_REFRESH_TOKEN or not GOOGLE_OAUTH_CLIENT_ID or not GOOGLE_OAUTH_CLIENT_SECRET:
-            raise ValueError("OAuth auth_method='oauth'인데 GOOGLE_OAUTH_* 값이 .env에 없습니다.")
-
-        oauth_creds = OAuthCredentials(
-            token=None,
-            refresh_token=GOOGLE_OAUTH_REFRESH_TOKEN,
-            token_uri=GOOGLE_OAUTH_TOKEN_URI,
-            client_id=GOOGLE_OAUTH_CLIENT_ID,
-            client_secret=GOOGLE_OAUTH_CLIENT_SECRET,
-            scopes=GOOGLE_OAUTH_SCOPES or None,
-        )
-        # refresh_token 기반으로 access token 자동 갱신
-        oauth_creds.refresh(Request())
-        client = gspread.authorize(oauth_creds)
-        _log_google_sheets_actor("oauth", url=url, oauth_creds=oauth_creds)
-    else:
-        cred_path = BASE_DIR / GOOGLE_CREDENTIALS_PATH
-        if not cred_path.exists():
-            raise FileNotFoundError(f"서비스 계정 키 파일을 찾을 수 없습니다: {cred_path}")
-
-        credentials = Credentials.from_service_account_file(str(cred_path), scopes=SCOPES)
-        client = gspread.authorize(credentials)
-        _log_google_sheets_actor("service_account", url=url, service_account_path=cred_path)
+    client = get_gspread_client(auth_method, log_url=url)
     spreadsheet = client.open_by_url(url)
 
     def _ws_to_df(ws):
