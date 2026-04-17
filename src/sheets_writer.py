@@ -9,19 +9,17 @@ from src.data_loader import get_gspread_client
 
 BRAND_COL_MAP = {
     "labs": "A",
-    "menokin": "Q",
+    "menokin": "G",
 }
 BRAND_END_COL = {
     "A": "C",
-    "Q": "S",
+    "G": "I",
 }
 START_ROW = 5
 OUTPUT_SHEET_URL = "https://docs.google.com/spreadsheets/d/150wGgpIhoZgfHCdy0ACgofdj38TVG17trMnOUutidfg"
 WORKSHEET_NAME = "키워드 & 카피 인사이트 적재"
 
 SECTION_MAP = [
-    ("핵심 키워드", "tfidf", "keyword"),
-    ("오늘의 트렌드 키워드", "unusual_keywords", "keyword"),
     ("오늘의 인상적인 표현", "llm_expressions", "expression"),
     ("의미적 신규표현", "novel_expressions", "phrase"),
 ]
@@ -99,6 +97,7 @@ def append_daily_results(
     end_row = next_row + len(rows) - 1
     range_name = f"{start_col}{next_row}:{end_col}{end_row}"
 
+    print(f"  [Sheets] range={range_name}, rows[0]={rows[0]!r}")
     worksheet.update(
         rows,
         range_name=range_name,

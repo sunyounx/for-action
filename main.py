@@ -345,6 +345,7 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
         except Exception:
             sheet_date_str = datetime.now(KST).strftime("%Y-%m-%d")
 
+    print(f"  [Sheets] date_str={sheet_date_str!r}, brand_id={brand_id!r}")
     try:
         from src.sheets_writer import append_daily_results
 

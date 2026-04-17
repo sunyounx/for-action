@@ -5,6 +5,11 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from src.config import BASE_DIR
+
+# 빌드 시 scripts/warm_models.py 가 채운 경로와 동일 (Replit ~/.EasyOCR 대신 프로젝트 models 고정)
+EASYOCR_MODEL_STORAGE = BASE_DIR / "models" / "easyocr"
+
 # EasyOCR Reader 싱글톤 (한 번만 로드, 재사용)
 _ocr_reader = None
 
@@ -15,7 +20,13 @@ def _get_ocr_reader(lang=None):
     if _ocr_reader is None:
         try:
             import easyocr
-            _ocr_reader = easyocr.Reader(lang or ["ko", "en"], gpu=False, verbose=False)
+            _ocr_reader = easyocr.Reader(
+                lang or ["ko", "en"],
+                gpu=False,
+                verbose=False,
+                model_storage_directory=str(EASYOCR_MODEL_STORAGE),
+                download_enabled=False,
+            )
         except ImportError:
             print("  [OCR] easyocr 미설치. pip install easyocr")
             return None
