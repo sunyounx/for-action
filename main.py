@@ -193,7 +193,14 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
             target = (datetime.now(KST) - timedelta(days=date_offset)).strftime("%Y-%m-%d")
             filter_yesterday = False
         else:
-            target = args.date if args.date else None
+            if args.date:
+                target = args.date
+            elif args.yesterday:
+                target = (datetime.now(KST) - timedelta(days=1)).strftime("%Y-%m-%d")
+            elif args.today_only:
+                target = datetime.now(KST).strftime("%Y-%m-%d")
+            else:
+                target = None
             filter_yesterday = args.yesterday or (not args.today_only and not args.date)
         if target == "yesterday":
             target = (datetime.now(KST) - timedelta(days=1)).strftime("%Y-%m-%d")
