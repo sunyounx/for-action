@@ -132,6 +132,7 @@ def tfidf_analysis(df, top_n=20, corpus_brand_id: str | None = None):
 
     scores = tfidf_matrix.mean(axis=0).A1
     tfidf_df = pd.DataFrame({"keyword": feature_names, "tfidf_score": scores})
+    tfidf_df = tfidf_df[~tfidf_df["keyword"].isin(GENERIC_KEYWORDS)]
     tfidf_df = tfidf_df.sort_values("tfidf_score", ascending=False).head(top_n)
     tfidf_df = tfidf_df.reset_index(drop=True)
 
