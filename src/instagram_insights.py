@@ -16,7 +16,7 @@ from src.subtitle_extractor import extract_subtitles_from_video, extract_text_fr
 
 genai.configure(api_key=GEMINI_API_KEY)
 model = genai.GenerativeModel("gemini-2.5-flash")
-model_fast = genai.GenerativeModel("gemini-2.0-flash")
+model_fast = genai.GenerativeModel("gemini-2.5-flash")
 
 # pydub ffmpeg 경로
 def _setup_ffmpeg_path():

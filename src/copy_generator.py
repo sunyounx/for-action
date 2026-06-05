@@ -9,7 +9,7 @@ from src.copy_persona import copy_persona_prompt_for_brand, extract_legal_guide_
 
 genai.configure(api_key=GEMINI_API_KEY)
 model = genai.GenerativeModel("gemini-2.5-flash")
-model_fast = genai.GenerativeModel("gemini-2.0-flash")
+model_fast = genai.GenerativeModel("gemini-2.5-flash")
 
 PERSONAS = {
     "20대 여성 인스타그램": "20대 여성이 인스타그램에서 쓸 법한 캐주얼하고 감성적인 말투. 이모지와 줄임말 자연스럽게 사용.",
