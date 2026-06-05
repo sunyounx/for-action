@@ -24,7 +24,7 @@ from src.config import (
     TEAMS_WEBHOOK_URL,
     TEAMS_WEBHOOK_URL_NOTIFY,
 )
-from src.notifier import send_expressions_to_chat, send_to_teams, send_error_to_teams, send_simple_notify
+from src.notifier import send_expressions_to_chat, send_to_teams, send_error_to_teams, send_simple_notify, TeamsQueueError
 from src import embedding_store
 from src.tfidf_corpus import reviews_tfidf_corpus_path, update_reviews_corpus
 from src import db
@@ -154,6 +154,9 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
             deep_link=_brand_deep_link(brand),
             brand_id=(brand["id"] if brand else None),
         )
+    except TeamsQueueError:
+        # defer 큐 적재 실패는 치명적 → swallow하지 않고 브랜드 루프의 버그방 에러 알림으로 승격
+        raise
     except Exception as e:
         print(f"  [Instagram] 스킵/실패: {str(e).split(chr(10))[0][:160]}")
 

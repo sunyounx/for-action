@@ -23,6 +23,14 @@ def _teams_send_disabled() -> bool:
     return False
 
 
+class TeamsQueueError(RuntimeError):
+    """defer(지연 전송) 모드에서 DB 큐(pending_teams) 적재가 실패했을 때 발생.
+
+    즉시 전송으로 폴백하지 않고(06시 본문 조기 발송 방지) 예외를 던져,
+    호출부(브랜드 루프)가 버그방 에러 알림으로 승격하도록 한다.
+    """
+
+
 def _defer_enabled() -> bool:
     """TEAMS_DEFER=1 이면 즉시 전송 대신 DB 큐(pending_teams)에 적재.
 
@@ -50,11 +58,11 @@ def _post_or_defer(url: str, payload: dict, label: str = "teams") -> bool:
             print(f"  [Teams 지연] '{label}' 큐 적재 완료 (11시 일괄 전송 대기)")
             return True
         except Exception as e:
-            # defer 모드에서는 절대 즉시 전송으로 폴백하지 않는다.
-            # (DB 장애·마이그레이션 실패·연결 끊김이 있어도 06시 계산 중 본문이 조기 발송되면 안 됨)
-            # 적재 실패는 실패로 처리 → 즉시 전송 0건 보장. 장애 자체는 별도 에러 알림으로 드러남.
-            print(f"  [Teams 지연] '{label}' 큐 적재 실패(즉시 전송 안 함, defer 유지): {e}")
-            return False
+            # defer 모드에서는 즉시 전송으로 폴백하지 않고(06시 본문 조기 발송 방지),
+            # 예외를 던져 호출부(브랜드 루프)가 버그방 에러 알림으로 승격하게 한다.
+            # → "defer 중 즉시 전송 0건" 보장 + DB 장애/적재 실패가 조용히 묻히지 않음.
+            print(f"  [Teams 지연] '{label}' 큐 적재 실패 → 예외 승격(즉시 전송 안 함): {e}")
+            raise TeamsQueueError(f"Teams 큐 적재 실패 (label={label}): {e}") from e
     try:
         r = requests.post(
             url, data=json.dumps(payload), headers={"Content-Type": "application/json"}, timeout=30
