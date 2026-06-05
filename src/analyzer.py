@@ -109,6 +109,11 @@ def tfidf_analysis(df, top_n=20, corpus_brand_id: str | None = None):
     """
     tokenized = df["content"].apply(lambda x: " ".join(extract_keywords(x)))
 
+    # 빈 입력 또는 추출 토큰이 전혀 없으면 TfidfVectorizer가 empty vocabulary 예외를 던지므로 방어.
+    if len(tokenized) == 0 or not any(t.strip() for t in tokenized):
+        print("\n[ TF-IDF ] 분석할 토큰이 없어 건너뜁니다 (빈 데이터).")
+        return pd.DataFrame(columns=["keyword", "tfidf_score"])
+
     # 누적 코퍼스 기반 IDF (가능하면 사용)
     corpus_docs = []
     try:

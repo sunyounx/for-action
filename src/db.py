@@ -162,6 +162,11 @@ def executemany(sql: str, params_list):
 
 
 def init_tables():
+    # DATABASE_URL 미설정 환경(로컬 csv 실행, /health 등)에서는 DB 초기화를 건너뜁니다.
+    # (코퍼스 누적·임베딩 등 DB 의존 기능은 비활성화되지만, 파이프라인 핵심 경로는 계속 동작)
+    if not os.getenv("DATABASE_URL"):
+        logger.warning("DATABASE_URL 미설정 — DB 초기화를 건너뜁니다 (csv 로컬 실행/health는 계속 진행).")
+        return
     ddl = """
     CREATE TABLE IF NOT EXISTS reviews_corpus (
         doc_id TEXT NOT NULL,

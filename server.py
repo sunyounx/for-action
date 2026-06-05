@@ -157,7 +157,13 @@ def manual_run():
     return jsonify({"message": msg, "status": "started"})
 
 
-_ensure_scheduler()
+# 스케줄러는 import 시 1회 기동합니다. 다만:
+#  - 테스트/CLI 도구가 server를 import 할 때(pytest 로드 또는 START_SCHEDULER=0)는 기동 안 함
+#    → DB 초기화·토큰 검증 등 부작용 방지.
+#  - gunicorn 다중 worker에서는 worker마다 중복 기동되므로, 단일 스케줄러를 위해
+#    워커 수를 1로 유지(현재 배포 설정)하거나 START_SCHEDULER를 한 워커에만 부여하세요.
+if os.environ.get("START_SCHEDULER", "1") != "0" and "pytest" not in sys.modules:
+    _ensure_scheduler()
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))

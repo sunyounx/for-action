@@ -152,6 +152,7 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
             teams_webhook_url=(brand.get("teams_webhook_url") or "").strip() or None if brand else None,
             title_override=(f"📱 {brand['name']} 인스타그램 일일 인사이트" if brand else None),
             deep_link=_brand_deep_link(brand),
+            brand_id=(brand["id"] if brand else None),
         )
     except Exception as e:
         print(f"  [Instagram] 스킵/실패: {str(e).split(chr(10))[0][:160]}")
@@ -289,6 +290,10 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
     t0 = time.perf_counter()
     df = preprocess(df)
     print(f"  ⏱ {time.perf_counter() - t0:.1f}초")
+
+    if df is None or len(df) == 0:
+        print(f"\n[{blabel}] 전처리 후 분석할 리뷰가 없습니다 (모두 최소 글자수 미만). 이 브랜드는 건너뜁니다.")
+        return False
 
     print()
     t0 = time.perf_counter()

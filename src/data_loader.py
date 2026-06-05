@@ -287,6 +287,19 @@ def validate_dataframe(df):
     return True
 
 
+def _validate_or_raise(df) -> None:
+    """검증 실패(필수 컬럼 누락/빈 데이터)면 즉시 명확한 예외를 던집니다.
+
+    그냥 진행하면 preprocess/분석 단계에서 content·date·감정 분석 컬럼 접근 시
+    더 늦고 모호한 KeyError가 발생하므로, 여기서 끊는 편이 안전합니다.
+    """
+    if not validate_dataframe(df):
+        raise ValueError(
+            "필수 컬럼 누락 또는 빈 데이터입니다. 시트/CSV 헤더(content·date·감정 분석 등)와 "
+            "데이터 존재 여부를 확인하세요. (누락 목록은 위 [경고] 로그 참조)"
+        )
+
+
 def _parse_date_col(series: pd.Series) -> pd.Series:
     """2026. 3. 26 같은 한국식 날짜 포맷도 처리."""
     parsed = pd.to_datetime(series, errors="coerce")
@@ -471,7 +484,7 @@ def load_data(source="csv", force_refresh=False, cache_key: str | None = None, *
                 print(f"  [캐시] 리뷰 {meta.get('row_count', len(cached_df))}건 (갱신: {today})")
                 df = normalize_review_sheet_columns(cached_df)
                 df = convert_dtypes(df)
-                validate_dataframe(df)
+                _validate_or_raise(df)
                 return df
 
         result = load_from_sheets(**kwargs)
@@ -481,14 +494,14 @@ def load_data(source="csv", force_refresh=False, cache_key: str | None = None, *
             df = result
         df = normalize_review_sheet_columns(df)
         df = convert_dtypes(df)
-        validate_dataframe(df)
+        _validate_or_raise(df)
         _save_reviews_cache(df, cache_key)
         print(f"  [캐시 저장] 리뷰 {len(df)}건 → DB (key={cache_key or 'default'})")
     else:
         raise ValueError(f"지원하지 않는 소스: {source} ('csv' 또는 'sheets'를 사용하세요)")
 
     df = normalize_review_sheet_columns(df)
-    validate_dataframe(df)
+    _validate_or_raise(df)
     df = convert_dtypes(df)
     return df
 
