@@ -120,10 +120,12 @@ def load_pipeline_brands():
         bid = _sanitize_brand_id(str(item.get("id", "") or item.get("slug", "") or ""))
         name = (item.get("name") or item.get("label") or bid).strip()
         url = (item.get("google_sheets_url") or "").strip()
-        if not url:
+        ig = (item.get("instagram_targets") or "").strip()
+        # 시트 URL이 없어도 instagram_targets 가 있으면 '인스타 단독' 브랜드로 허용.
+        # 둘 다 없으면 의미 없는 브랜드이므로 스킵.
+        if not url and not ig:
             continue
         ws = (item.get("google_sheets_worksheet") or "").strip()
-        ig = (item.get("instagram_targets") or "").strip()
         tw = (item.get("teams_webhook_url") or "").strip()
         twn = (item.get("teams_webhook_url_notify") or "").strip()
         dl = (

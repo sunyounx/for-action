@@ -142,17 +142,38 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
     """브랜드별: 인스타 → 리뷰 파이프라인 → Teams. Returns True if main() should exit early (--init-embeddings)."""
     blabel = (brand.get("name") if brand else "") or "기본"
     print(f"\n[ Instagram · {blabel} ] 선행 실행")
+    ig_sent = False
     try:
         ig = _instagram_targets_for_brand(brand)
-        run_instagram_daily_for_date(
+        ig_sent = run_instagram_daily_for_date(
             insta_date_arg,
             save_keywords=False,
             instagram_targets=ig,
             teams_webhook_url=(brand.get("teams_webhook_url") or "").strip() or None if brand else None,
             title_override=(f"📱 {brand['name']} 인스타그램 일일 인사이트" if brand else None),
+            deep_link=_brand_deep_link(brand),
         )
     except Exception as e:
         print(f"  [Instagram] 스킵/실패: {str(e).split(chr(10))[0][:160]}")
+
+    # 시트 URL이 없는 브랜드 = '인스타 단독'. 알럿(notify) 전송 후 리뷰 파이프라인은 건너뜀.
+    if brand and not (brand.get("google_sheets_url") or "").strip():
+        notify_wh = (brand.get("teams_webhook_url_notify") or "").strip()
+        no_chat = getattr(args, "no_chat", False)
+        if ig_sent and notify_wh and not no_chat:
+            try:
+                ok = send_simple_notify(
+                    f"[{blabel}] 인스타그램 일일 인사이트가 도착했습니다!",
+                    webhook_url=notify_wh,
+                    deep_link=_brand_deep_link(brand),
+                )
+                print("  [NOTIFY] 전송 완료" if ok else "  [NOTIFY] 전송 실패 (URL 또는 HTTP 확인)")
+            except Exception as e:
+                print(f"  [NOTIFY] 오류: {e}")
+        elif not notify_wh:
+            print(f"  [{blabel}] 알럿(notify) 웹훅 미설정 - 알럿 건너뜀")
+        print(f"  [{blabel}] 인스타 단독 브랜드 → 리뷰 단계 건너뜀")
+        return False
 
     brand_id = brand["id"] if brand else None
     brand_label = brand.get("name") if brand else None
