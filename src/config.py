@@ -166,6 +166,11 @@ TEAMS_WEBHOOK_URL_NOTIFY = os.getenv("TEAMS_WEBHOOK_URL_NOTIFY", "").strip()
 # Teams 채널 딥링크 (Adaptive Card Action.OpenUrl)
 LABS_DEEP_LINK = os.getenv("LABS_DEEP_LINK", "").strip()
 
+# 에러 알림 전용 채널(버그방). ERROR_WEBHOOK_URL 설정 시 모든 오류 알림이 이 웹훅으로만 감.
+# 미설정 시 기존처럼 브랜드/전역 웹훅으로 폴백. ERROR_DEEP_LINK는 오류 카드의 '채널 이동' 버튼.
+ERROR_WEBHOOK_URL = os.getenv("ERROR_WEBHOOK_URL", "").strip()
+ERROR_DEEP_LINK = os.getenv("ERROR_DEEP_LINK", "").strip()
+
 # Safety: disable all Teams webhooks (send_* functions will no-op)
 DISABLE_TEAMS_SEND = (os.getenv("DISABLE_TEAMS_SEND", "") or "").strip().lower() in ("1", "true", "yes", "y", "on")
 

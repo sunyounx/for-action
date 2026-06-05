@@ -16,6 +16,9 @@ logger = logging.getLogger("pipeline")
 
 app = Flask(__name__)
 
+# 06시 계산 파이프라인 최대 실행 시간(초). 작업이 1~4시간까지 걸릴 수 있어 6시간 여유.
+PIPELINE_TIMEOUT_SEC = 6 * 3600
+
 last_run = {"reviews": None, "instagram": None, "status": "idle", "error": None}
 _lock = threading.Lock()
 _scheduler_started = False
@@ -25,7 +28,12 @@ def _now_kst():
     return datetime.now(KST)
 
 
-def _daily_job(no_chat=False):
+def _daily_job(no_chat=False, defer=False):
+    """파이프라인 실행. defer=True면 Teams 전송을 즉시 하지 않고 큐(pending_teams)에 적재만 한다.
+
+    스케줄: 06:00 계산(defer=True) → 11:00 _send_job이 큐를 일괄 전송.
+    수동 /run은 defer=False(즉시 전송)이 기본.
+    """
     with _lock:
         if last_run["status"] == "running":
             logger.info("이미 실행 중 — 건너뜀")
@@ -33,26 +41,43 @@ def _daily_job(no_chat=False):
         last_run["status"] = "running"
         last_run["error"] = None
 
-    logger.info(f"스케줄 실행 시작: {_now_kst().strftime('%Y-%m-%d %H:%M:%S KST')}")
+    mode = "계산(전송 보류)" if defer else "계산+즉시전송"
+    logger.info(f"스케줄 실행 시작 [{mode}]: {_now_kst().strftime('%Y-%m-%d %H:%M:%S KST')}")
 
     def _run():
         try:
             cmd = [sys.executable, "main.py", "--source", "sheets", "--yesterday"]
             if no_chat:
                 cmd.append("--no-chat")
+            env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+            if defer:
+                # 6시 계산 단계: 모든 Teams 전송을 큐에 적재만 하고, 11시 _send_job이 일괄 발송
+                env["TEAMS_DEFER"] = "1"
             proc = subprocess.Popen(
                 cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
-                env={**os.environ, "PYTHONUNBUFFERED": "1"},
+                env=env,
             )
             stdout_lines = []
             for line in proc.stdout:
                 line = line.rstrip("\n")
                 stdout_lines.append(line)
                 logger.info(f"[pipeline] {line}")
-            proc.wait(timeout=3600)
+            # 계산이 1~4시간 걸릴 수 있으므로 넉넉히 6시간. 초과 시 자식 프로세스를 반드시 종료해
+            # 좀비 프로세스가 계속 돌며 큐에 payload를 추가 적재하는 일을 막는다.
+            try:
+                proc.wait(timeout=PIPELINE_TIMEOUT_SEC)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                try:
+                    proc.wait(timeout=30)
+                except Exception:
+                    pass
+                raise RuntimeError(
+                    f"main.py 시간 초과({PIPELINE_TIMEOUT_SEC}s) — 프로세스를 강제 종료했습니다."
+                )
 
             if proc.returncode != 0:
                 raise RuntimeError(f"main.py exited with code {proc.returncode}")
@@ -73,6 +98,16 @@ def _daily_job(no_chat=False):
 
     t = threading.Thread(target=_run, daemon=True)
     t.start()
+
+
+def _send_job():
+    """11:00 — 6시 계산 단계에서 큐(pending_teams)에 쌓아둔 Teams payload를 일괄 전송."""
+    from src.notifier import flush_pending_teams
+    try:
+        n = flush_pending_teams()
+        logger.info(f"[11시 전송] Teams 큐 일괄 전송 완료: {n}건")
+    except Exception as e:
+        logger.error(f"[11시 전송] 실패: {e}")
 
 
 def _refresh_token_job():
@@ -109,11 +144,13 @@ def _ensure_scheduler():
 
     from apscheduler.schedulers.background import BackgroundScheduler
     scheduler = BackgroundScheduler(timezone="Asia/Seoul")
-    scheduler.add_job(_daily_job, "cron", hour=10, minute=0, id="daily_pipeline")
-    scheduler.add_job(_refresh_token_job, "cron", hour=9, minute=50, id="token_refresh")
+    # 06:00 계산(전송 보류, 작업 1~4h) → 11:00 큐 일괄 전송(전송 시각 고정)
+    scheduler.add_job(_daily_job, "cron", hour=6, minute=0, id="daily_pipeline", kwargs={"defer": True})
+    scheduler.add_job(_send_job, "cron", hour=11, minute=0, id="daily_send")
+    scheduler.add_job(_refresh_token_job, "cron", hour=5, minute=50, id="token_refresh")
     scheduler.add_job(_db_keepalive_job, "interval", minutes=30, id="db_keepalive")
     scheduler.start()
-    logger.info("스케줄러: 매일 10시 파이프라인 / 9:50 토큰 갱신 / 30분 DB keepalive 설정 완료")
+    logger.info("스케줄러: 06:00 계산(전송보류) / 11:00 일괄전송 / 05:50 토큰갱신 / 30분 DB keepalive 설정 완료")
 
 
 @app.route("/")

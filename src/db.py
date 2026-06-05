@@ -219,6 +219,19 @@ def init_tables():
         data BYTEA,
         updated_at TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS pending_teams (
+        id SERIAL PRIMARY KEY,
+        webhook_url TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        label TEXT,
+        created_at TEXT,
+        status TEXT NOT NULL DEFAULT 'pending',
+        claimed_at TEXT
+    );
+    ALTER TABLE pending_teams ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending';
+    ALTER TABLE pending_teams ADD COLUMN IF NOT EXISTS claimed_at TEXT;
+    CREATE INDEX IF NOT EXISTS idx_pending_teams_status ON pending_teams(status, id);
     """
     conn = get_conn()
     try:

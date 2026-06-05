@@ -1,10 +1,19 @@
 import json
-from datetime import datetime
+import os
+import time
+from datetime import datetime, timedelta
 
 import pandas as pd
 import requests
 
-from src.config import DISABLE_TEAMS_SEND, LABS_DEEP_LINK, TEAMS_WEBHOOK_URL, TEAMS_WEBHOOK_URL_NOTIFY
+from src.config import (
+    DISABLE_TEAMS_SEND,
+    ERROR_DEEP_LINK,
+    ERROR_WEBHOOK_URL,
+    LABS_DEEP_LINK,
+    TEAMS_WEBHOOK_URL,
+    TEAMS_WEBHOOK_URL_NOTIFY,
+)
 
 
 def _teams_send_disabled() -> bool:
@@ -12,6 +21,107 @@ def _teams_send_disabled() -> bool:
         print("[Teams] DISABLE_TEAMS_SEND=1 → 전송을 모두 건너뜁니다.")
         return True
     return False
+
+
+def _defer_enabled() -> bool:
+    """TEAMS_DEFER=1 이면 즉시 전송 대신 DB 큐(pending_teams)에 적재.
+
+    '아침 6시에 계산 → 11시에 일괄 전송' 2단계 분리를 위한 스위치.
+    (계산 단계는 작업 시간이 1~4시간으로 들쭉날쭉하므로, 전송 시각만 11시로 고정)
+    """
+    return (os.getenv("TEAMS_DEFER", "") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _post_or_defer(url: str, payload: dict, label: str = "teams") -> bool:
+    """defer 모드면 payload를 DB 큐에 적재(나중에 flush_pending_teams로 전송), 아니면 즉시 POST.
+
+    반환값은 기존 send_* 함수들과 동일하게 '성공(또는 적재 성공) 여부' bool.
+    """
+    if not url:
+        return False
+    if _defer_enabled():
+        try:
+            from src import db
+
+            db.execute(
+                "INSERT INTO pending_teams (webhook_url, payload, label, created_at) VALUES (%s, %s, %s, %s)",
+                (url, json.dumps(payload), label, datetime.now().isoformat()),
+            )
+            print(f"  [Teams 지연] '{label}' 큐 적재 완료 (11시 일괄 전송 대기)")
+            return True
+        except Exception as e:
+            # defer 모드에서는 절대 즉시 전송으로 폴백하지 않는다.
+            # (DB 장애·마이그레이션 실패·연결 끊김이 있어도 06시 계산 중 본문이 조기 발송되면 안 됨)
+            # 적재 실패는 실패로 처리 → 즉시 전송 0건 보장. 장애 자체는 별도 에러 알림으로 드러남.
+            print(f"  [Teams 지연] '{label}' 큐 적재 실패(즉시 전송 안 함, defer 유지): {e}")
+            return False
+    try:
+        r = requests.post(
+            url, data=json.dumps(payload), headers={"Content-Type": "application/json"}, timeout=30
+        )
+        return r.status_code in (200, 202)
+    except Exception as e:
+        print(f"  [Teams] 전송 예외: {e}")
+        return False
+
+
+def flush_pending_teams(reclaim_stale_minutes: int = 10) -> int:
+    """DB 큐(pending_teams)에 쌓인 payload를 적재 순서대로 전송하고, 성공 건은 삭제.
+
+    11시 전송 잡(_send_job)에서 호출. 전송 성공 건수를 반환합니다.
+
+    **단일 소비자 보장(중복 전송 방지):** 한 행씩 `FOR UPDATE SKIP LOCKED`로 원자적으로 선점
+    (status='pending' → 'sending')한 뒤 전송한다. flush가 동시에 두 번 돌아도(다중 worker·재시작
+    중복 스케줄러·수동 flush 겹침) 같은 행을 두 소비자가 잡지 못하므로 같은 카드가 중복 발송되지 않는다.
+    - 전송 성공: 행 삭제
+    - 전송 실패: status='pending'으로 되돌려 다음 flush에서 재시도
+    - 전송 도중 프로세스가 죽어 'sending'으로 남은 행: reclaim_stale_minutes 경과 시 다시 'pending' 복구
+    """
+    if _teams_send_disabled():
+        return 0
+    from src import db
+
+    # 죽은 flush가 남긴 'sending' 행을 일정 시간 후 재시도 대상으로 복구
+    db.execute(
+        "UPDATE pending_teams SET status='pending' "
+        "WHERE status='sending' AND (claimed_at IS NULL OR claimed_at < %s)",
+        ((datetime.now() - timedelta(minutes=reclaim_stale_minutes)).isoformat(),),
+    )
+
+    sent = 0
+    while True:
+        # 한 행을 원자적으로 선점: 다른 flush가 같은 행을 잡지 못하도록 SKIP LOCKED
+        _cols, rows = db.execute(
+            "UPDATE pending_teams SET status='sending', claimed_at=%s "
+            "WHERE id = ("
+            "  SELECT id FROM pending_teams WHERE status='pending' "
+            "  ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED"
+            ") RETURNING id, webhook_url, payload, label",
+            (datetime.now().isoformat(),),
+            fetch=True,
+        )
+        if not rows:
+            break
+        rid, url, payload_str, label = rows[0]
+        try:
+            r = requests.post(
+                url,
+                data=json.dumps(json.loads(payload_str)),
+                headers={"Content-Type": "application/json"},
+                timeout=30,
+            )
+            if r.status_code in (200, 202):
+                db.execute("DELETE FROM pending_teams WHERE id = %s", (rid,))
+                sent += 1
+                print(f"  [Teams flush] '{label}' 전송 완료 (id={rid})")
+            else:
+                db.execute("UPDATE pending_teams SET status='pending' WHERE id = %s", (rid,))
+                print(f"  [Teams flush] '{label}' 실패 HTTP {r.status_code} (id={rid}, 큐 복구)")
+        except Exception as e:
+            db.execute("UPDATE pending_teams SET status='pending' WHERE id = %s", (rid,))
+            print(f"  [Teams flush] id={rid} 전송 오류: {e} (큐 복구)")
+        time.sleep(0.3)
+    return sent
 
 
 def _effective_deep_link(explicit: str | None) -> str:
@@ -271,25 +381,13 @@ def send_expressions_to_chat(
         ],
     }
 
-    try:
-        payload = json.dumps(card)
-        print(f"  [Expressions card] payload size: {len(payload):,} bytes")
-        if len(payload) > 28000:
-            print("  [경고] payload 28KB 초과")
-        response = requests.post(
-            url,
-            data=payload,
-            headers={"Content-Type": "application/json"},
-            timeout=30,
-        )
-        if response.status_code in (200, 202):
-            print(f"  [Expressions] 서브 웹훅 전송 성공 (HTTP {response.status_code})")
-            return True
-        print(f"  [Expressions] 서브 웹훅 실패: HTTP {response.status_code} {response.text[:200]}")
-        return False
-    except Exception as e:
-        print(f"  [Expressions] 서브 웹훅 예외: {e}")
-        return False
+    sz = len(json.dumps(card))
+    print(f"  [Expressions card] payload size: {sz:,} bytes")
+    if sz > 28000:
+        print("  [경고] payload 28KB 초과")
+    ok = _post_or_defer(url, card, label="expressions")
+    print(f"  [Expressions] 서브 웹훅 {'전송/적재 성공' if ok else '실패'}")
+    return ok
 
 
 def send_instagram_new_posts(
@@ -365,11 +463,7 @@ def send_instagram_new_posts(
         }],
     }
 
-    try:
-        r = requests.post(url, data=json.dumps(card), headers={"Content-Type": "application/json"}, timeout=30)
-        return r.status_code in (200, 202)
-    except Exception:
-        return False
+    return _post_or_defer(url, card, label="instagram")
 
 
 def send_instagram_daily_insights(
@@ -466,11 +560,7 @@ def send_instagram_daily_insights(
         }],
     }
 
-    try:
-        r = requests.post(url, data=json.dumps(card), headers={"Content-Type": "application/json"}, timeout=30)
-        return r.status_code in (200, 202)
-    except Exception:
-        return False
+    return _post_or_defer(url, card, label="instagram")
 
 
 def send_error_to_teams(
@@ -480,12 +570,18 @@ def send_error_to_teams(
     deep_link: str | None = None,
     brand_label: str | None = None,
 ) -> bool:
-    """파이프라인 오류 발생 시 Teams에 알림을 보냅니다. 브랜드별 웹훅·딥링크 지원."""
+    """파이프라인 오류 발생 시 Teams에 알림을 보냅니다.
+
+    ERROR_WEBHOOK_URL(버그방)이 설정돼 있으면 모든 오류를 그 채널로만 보냅니다.
+    미설정 시 기존처럼 브랜드/전역 웹훅으로 폴백합니다. (오류 알림은 지연 없이 즉시 전송)
+    """
     if _teams_send_disabled():
         return False
-    url = (webhook_url or "").strip() or TEAMS_WEBHOOK_URL
+    url = ERROR_WEBHOOK_URL or (webhook_url or "").strip() or TEAMS_WEBHOOK_URL
     if not url:
         return False
+    # 오류 카드 '채널 이동' 버튼: 버그방 딥링크 우선
+    err_deep_link = ERROR_DEEP_LINK or deep_link
 
     today = datetime.now().strftime("%Y-%m-%d %H:%M")
     title = (
@@ -517,22 +613,25 @@ def send_error_to_teams(
         "attachments": [
             {
                 "contentType": "application/vnd.microsoft.card.adaptive",
-                "content": inner,
+                "content": _apply_labs_channel_actions(inner, deep_link=err_deep_link),
             }
         ],
     }
 
     try:
-        requests.post(
+        r = requests.post(
             url,
             data=json.dumps(card),
             headers={"Content-Type": "application/json"},
             timeout=30,
         )
-    except Exception:
-        pass
-
-    return True
+        if r.status_code in (200, 202):
+            return True
+        print(f"  [에러알림] 버그방 전송 실패: HTTP {r.status_code} {r.text[:200]}")
+        return False
+    except Exception as e:
+        print(f"  [에러알림] 버그방 전송 예외: {e}")
+        return False
 
 
 def build_simple_notify_payload(text: str, deep_link: str | None = None) -> dict:
@@ -572,12 +671,7 @@ def send_simple_notify(
         return False
 
     payload = build_simple_notify_payload(text, deep_link=deep_link)
-
-    try:
-        r = requests.post(url, json=payload, timeout=20)
-        return r.status_code in (200, 202)
-    except Exception:
-        return False
+    return _post_or_defer(url, payload, label="notify")
 
 
 def send_to_teams(
@@ -606,26 +700,10 @@ def send_to_teams(
         brand_label=brand_label,
     )
 
-    try:
-        payload = json.dumps(card)
-        print(f"  [Card] payload size: {len(payload):,} bytes")
-        if len(payload) > 28000:
-            print("  [경고] payload 28KB 초과")
-        response = requests.post(
-            url,
-            data=payload,
-            headers={"Content-Type": "application/json"},
-            timeout=30,
-        )
-
-        if response.status_code in (200, 202):
-            print(f"\n  Teams 전송 성공 (HTTP {response.status_code})")
-            return True
-        else:
-            print(f"\n  [오류] Teams 전송 실패: HTTP {response.status_code}")
-            print(f"  응답: {response.text[:200]}")
-            return False
-
-    except Exception as e:
-        print(f"\n  [오류] Teams 전송 중 예외 발생: {e}")
-        return False
+    sz = len(json.dumps(card))
+    print(f"  [Card] payload size: {sz:,} bytes")
+    if sz > 28000:
+        print("  [경고] payload 28KB 초과")
+    ok = _post_or_defer(url, card, label="review")
+    print("\n  Teams 전송/적재 성공" if ok else "\n  [오류] Teams 전송 실패")
+    return ok
