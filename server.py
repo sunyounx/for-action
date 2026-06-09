@@ -46,7 +46,9 @@ def _daily_job(no_chat=False, defer=False):
 
     def _run():
         try:
-            cmd = [sys.executable, "main.py", "--source", "sheets", "--yesterday"]
+            # --yesterday를 넘기면 모든 브랜드가 강제로 '어제' 기준이 되어 브랜드별 date_offset이 무시된다.
+            # 플래그를 빼면 브랜드별 date_offset이 적용된다(미지정 시 기본 1 = 어제). 에이지앳랩스는 date_offset:2 → 이틀 전.
+            cmd = [sys.executable, "main.py", "--source", "sheets"]
             if no_chat:
                 cmd.append("--no-chat")
             env = {**os.environ, "PYTHONUNBUFFERED": "1"}
