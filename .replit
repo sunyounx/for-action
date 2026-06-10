@@ -74,3 +74,7 @@ args = "gunicorn --bind=0.0.0.0:5000 --timeout=300 --workers=1 --threads=2 --cap
 [[ports]]
 localPort = 5000
 externalPort = 80
+
+[postMerge]
+path = "scripts/post-merge.sh"
+timeoutMs = 120000
