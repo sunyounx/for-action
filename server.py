@@ -31,7 +31,7 @@ def _now_kst():
 def _daily_job(no_chat=False, defer=False):
     """파이프라인 실행. defer=True면 Teams 전송을 즉시 하지 않고 큐(pending_teams)에 적재만 한다.
 
-    스케줄: 06:00 계산(defer=True) → 11:00 _send_job이 큐를 일괄 전송.
+    스케줄: 01:00 계산(defer=True) → 11:00 _send_job이 큐를 일괄 전송.
     수동 /run은 defer=False(즉시 전송)이 기본.
     """
     with _lock:
@@ -53,7 +53,7 @@ def _daily_job(no_chat=False, defer=False):
                 cmd.append("--no-chat")
             env = {**os.environ, "PYTHONUNBUFFERED": "1"}
             if defer:
-                # 6시 계산 단계: 모든 Teams 전송을 큐에 적재만 하고, 11시 _send_job이 일괄 발송
+                # 01시 계산 단계: 모든 Teams 전송을 큐에 적재만 하고, 11시 _send_job이 일괄 발송
                 env["TEAMS_DEFER"] = "1"
             proc = subprocess.Popen(
                 cmd,
@@ -129,6 +129,34 @@ def _db_keepalive_job():
         logger.warning(f"DB keepalive ping 실패 (풀 리셋됨): {e}")
 
 
+# 일회성 큐 정리용 고정 컷오프(KST). 발송 누락으로 큐에 남은 지난 인스타 인사이트 3건
+# (모두 이 시각 이전 생성)을 폐기한다. 계산이 01:00로 옮겨진 뒤 신규 항목은 미래 날짜 01시경
+# 생성되어 항상 이 컷오프 '이후'이므로, 매 기동 시 호출돼도 과거의 그 3건 외에는 절대 매칭되지 않는다.
+_STALE_PENDING_CUTOFF = "2026-06-10T12:00:00"
+
+
+def _purge_stale_pending_once():
+    """발송되지 못한 채 큐(pending_teams)에 남은 지난 인스타 인사이트를 Teams 전송 없이 폐기.
+
+    운영 DB 대상 일회성 정리. 고정 컷오프(_STALE_PENDING_CUTOFF) 이전 생성 행만 삭제하므로
+    이후 정상 적재되는 신규 항목에는 영향을 주지 않는다(자연 멱등).
+    """
+    from src import db
+    if not os.getenv("DATABASE_URL"):
+        return
+    try:
+        _cols, rows = db.execute(
+            "DELETE FROM pending_teams WHERE created_at < %s RETURNING id",
+            (_STALE_PENDING_CUTOFF,),
+            fetch=True,
+        )
+        n = len(rows) if rows else 0
+        if n:
+            logger.info(f"미발송 큐 일회성 정리: 지난 항목 {n}건 폐기(전송 안 함)")
+    except Exception as e:
+        logger.warning(f"미발송 큐 일회성 정리 실패(무시하고 계속): {e}")
+
+
 def _ensure_scheduler():
     global _scheduler_started
     if _scheduler_started:
@@ -138,6 +166,9 @@ def _ensure_scheduler():
     from src import db
     db.init_tables()
 
+    # 발송 누락으로 큐에 남은 지난 미발송 항목 일회성 폐기(전송 안 함).
+    _purge_stale_pending_once()
+
     from src.token_refresh import ensure_valid_token
     try:
         ensure_valid_token()
@@ -146,13 +177,18 @@ def _ensure_scheduler():
 
     from apscheduler.schedulers.background import BackgroundScheduler
     scheduler = BackgroundScheduler(timezone="Asia/Seoul")
-    # 06:00 계산(전송 보류, 작업 1~4h) → 11:00 큐 일괄 전송(전송 시각 고정)
-    scheduler.add_job(_daily_job, "cron", hour=6, minute=0, id="daily_pipeline", kwargs={"defer": True})
-    scheduler.add_job(_send_job, "cron", hour=11, minute=0, id="daily_send")
-    scheduler.add_job(_refresh_token_job, "cron", hour=5, minute=50, id="token_refresh")
+    # 01:00 계산(전송 보류, 작업 1~4h) → 11:00 큐 일괄 전송(전송 시각 고정)
+    # 계산을 01시로 옮겨 11시 발송 시각에 스케줄러가 한가하도록 한다(발송 misfire 방지).
+    scheduler.add_job(_daily_job, "cron", hour=1, minute=0, id="daily_pipeline", kwargs={"defer": True})
+    # 발송 작업은 정각에 스케줄러가 잠깐 점유돼도 누락되지 않도록 misfire 허용시간(1h)과 coalesce를 둔다.
+    scheduler.add_job(
+        _send_job, "cron", hour=11, minute=0, id="daily_send",
+        misfire_grace_time=3600, coalesce=True,
+    )
+    scheduler.add_job(_refresh_token_job, "cron", hour=0, minute=50, id="token_refresh")
     scheduler.add_job(_db_keepalive_job, "interval", minutes=30, id="db_keepalive")
     scheduler.start()
-    logger.info("스케줄러: 06:00 계산(전송보류) / 11:00 일괄전송 / 05:50 토큰갱신 / 30분 DB keepalive 설정 완료")
+    logger.info("스케줄러: 01:00 계산(전송보류) / 11:00 일괄전송 / 00:50 토큰갱신 / 30분 DB keepalive 설정 완료")
 
 
 @app.route("/")
