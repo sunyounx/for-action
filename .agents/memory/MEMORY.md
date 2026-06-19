@@ -1,2 +1,1 @@
-- [Prod DB one-time cleanups](prod-db-readonly-cleanup.md) — agent's production DB access is read-only; effect one-time prod data fixes via idempotent in-app code, not direct DELETE.
-- [Pipeline schedule & Teams send](pipeline-schedule.md) — calc 01:00 → send 11:00 split; why misfire defense + defer queue matter.
+- [Brand review-in-instagram flag](brand-review-in-instagram.md) — `review_expressions_in_instagram` merges TOP5 review expressions into IG card; date gaps mean 그저께 can be legitimately empty.

@@ -78,3 +78,10 @@ python main.py --date 2026-03-14
 - `TEAMS_WEBHOOK_URL` — Microsoft Teams incoming webhook URL
 - `INSTAGRAM_ACCESS_TOKEN`, `INSTAGRAM_USER_ID` — Instagram Graph API credentials
 - `PIPELINE_BRANDS_JSON` — Multi-brand configuration (JSON array)
+
+### Per-brand flags (in `PIPELINE_BRANDS_JSON`)
+- `date_offset` — Review target day = N days ago (default 1; labs/houseofb use 2 = 그저께)
+- `expressions_to_chat` — Send novel expressions to a separate chat webhook
+- `review_expressions_in_instagram` — Merge the TOP 5 review "인상적인 표현" into the brand's
+  Instagram Adaptive Card as a SINGLE combined Teams message (no separate review report card).
+  Requires `google_sheets_url`/`google_sheets_worksheet`. Used by `houseofb`.

@@ -138,9 +138,76 @@ def _instagram_targets_for_brand(brand: dict | None):
     return [t.strip() for t in s.split(",") if t.strip()]
 
 
+def _compute_review_expressions_for_brand(args, brand: dict, top_n: int = 5) -> list:
+    """플래그 브랜드 전용: 시트에서 기준일(date_offset) 리뷰의 인상적 표현만 추출.
+
+    인스타 카드에 통합할 용도. 전체 리뷰 파이프라인(키워드/카피/임베딩)은 수행하지 않는다.
+    """
+    url = (brand.get("google_sheets_url") or "").strip()
+    if not url:
+        return []
+    brand_id = brand["id"]
+    load_kw: dict = {"source": args.source, "force_refresh": args.force_refresh}
+    ws = (brand.get("google_sheets_worksheet") or "").strip() or GOOGLE_SHEETS_WORKSHEET
+    load_kw["cache_key"] = brand_id
+    load_kw["url"] = url
+    load_kw["worksheet_name"] = ws
+    sheets_auth = (brand.get("sheets_auth") or "").strip().lower()
+    if sheets_auth in ("oauth", "service_account"):
+        load_kw["auth_method"] = sheets_auth
+
+    full_df = load_data(**load_kw)
+
+    if args.all:
+        df = full_df
+    else:
+        date_offset = int(brand.get("date_offset", 1)) or 1
+        if date_offset < 1:
+            date_offset = 1
+        if args.date:
+            target, filter_yesterday = args.date, False
+        elif args.yesterday:
+            target = (datetime.now(KST) - timedelta(days=1)).strftime("%Y-%m-%d")
+            filter_yesterday = True
+        elif args.today_only:
+            target = datetime.now(KST).strftime("%Y-%m-%d")
+            filter_yesterday = False
+        else:
+            target = (datetime.now(KST) - timedelta(days=date_offset)).strftime("%Y-%m-%d")
+            filter_yesterday = False
+        df = filter_by_date(full_df, target, yesterday=filter_yesterday)
+
+    if df is None or len(df) == 0:
+        return []
+    df = preprocess(df)
+    if df is None or len(df) == 0:
+        return []
+    stories = df["content"].dropna().unique().tolist()
+    if not stories:
+        return []
+    return extract_special_expressions(reviews=stories, brand_id=brand_id, top_n=top_n) or []
+
+
 def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
     """브랜드별: 인스타 → 리뷰 파이프라인 → Teams. Returns True if main() should exit early (--init-embeddings)."""
     blabel = (brand.get("name") if brand else "") or "기본"
+
+    # 플래그 브랜드: 리뷰 인상표현을 인스타 카드에 '통합' (별도 리뷰 리포트 미발송)
+    merge_review_exprs = bool(
+        brand
+        and brand.get("review_expressions_in_instagram")
+        and (brand.get("google_sheets_url") or "").strip()
+    )
+    review_expressions: list = []
+    if merge_review_exprs:
+        print(f"\n[ 리뷰표현 · {blabel} ] 인스타 카드 통합용 추출")
+        try:
+            review_expressions = _compute_review_expressions_for_brand(args, brand, top_n=5)
+            print(f"  [리뷰표현] {len(review_expressions)}건 추출")
+        except Exception as e:
+            print(f"  [리뷰표현] 추출 실패(건너뜀): {str(e).split(chr(10))[0][:160]}")
+            review_expressions = []
+
     print(f"\n[ Instagram · {blabel} ] 선행 실행")
     ig_sent = False
     try:
@@ -153,12 +220,18 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
             title_override=(f"📱 {brand['name']} 인스타그램 일일 인사이트" if brand else None),
             deep_link=_brand_deep_link(brand),
             brand_id=(brand["id"] if brand else None),
+            review_expressions=review_expressions if merge_review_exprs else None,
         )
     except TeamsQueueError:
         # defer 큐 적재 실패는 치명적 → swallow하지 않고 브랜드 루프의 버그방 에러 알림으로 승격
         raise
     except Exception as e:
         print(f"  [Instagram] 스킵/실패: {str(e).split(chr(10))[0][:160]}")
+
+    # 플래그 브랜드: 인스타 카드에 리뷰 인상표현을 통합 발송했으므로 전체 리뷰 리포트는 생략.
+    if merge_review_exprs:
+        print(f"  [{blabel}] 리뷰 인상표현을 인스타 카드에 통합 → 별도 리뷰 리포트 건너뜀")
+        return False
 
     # 시트 URL이 없는 브랜드 = '인스타 단독'. 알럿(notify) 전송 후 리뷰 파이프라인은 건너뜀.
     if brand and not (brand.get("google_sheets_url") or "").strip():

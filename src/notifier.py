@@ -474,20 +474,16 @@ def send_instagram_new_posts(
     return _post_or_defer(url, card, label="instagram")
 
 
-def send_instagram_daily_insights(
+def build_instagram_daily_insights_card(
     posts_df,
     insights: dict,
-    webhook_url=None,
     title_override=None,
     deep_link: str | None = None,
-):
-    """인스타그램 일일 인사이트: 트렌드 키워드 + 주목할 만한 영상 → Teams 전송."""
-    if _teams_send_disabled():
-        return False
-    url = webhook_url or TEAMS_WEBHOOK_URL
-    if not url:
-        return False
+) -> dict | None:
+    """인스타그램 일일 인사이트 Adaptive Card(message)를 생성합니다. (전송 없음)
 
+    렌더링할 내용이 없으면 None을 반환합니다. 무발송 검증/미리보기에 재사용합니다.
+    """
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
     title = title_override or "📱 인스타그램 일일 인사이트"
     body = [
@@ -551,8 +547,25 @@ def send_instagram_daily_insights(
                     items.append({"type": "TextBlock", "text": reason, "wrap": True, "spacing": "None", "size": "Small", "isSubtle": True})
         body.append({"type": "Container", "separator": True, "spacing": "Medium", "items": items})
 
+    # 섹션 1-3: 오늘의 인상적인 표현 (리뷰) — 통합 카드 전용
+    review_expressions = insights.get("review_expressions") or []
+    if review_expressions:
+        items = [
+            {"type": "TextBlock", "text": "✨ 오늘의 인상적인 표현 (리뷰)", "weight": "Bolder", "size": "Medium", "spacing": "Small"},
+        ]
+        for item in review_expressions[:5]:
+            expr = (item.get("expression") or "").strip()
+            reason = (item.get("reason") or "").strip()
+            if not expr:
+                continue
+            items.append({"type": "TextBlock", "text": f"💎 {expr}", "wrap": True, "spacing": "Small"})
+            if reason:
+                items.append({"type": "TextBlock", "text": reason, "wrap": True, "spacing": "None", "size": "Small", "isSubtle": True})
+        if len(items) > 1:
+            body.append({"type": "Container", "separator": True, "spacing": "Medium", "items": items})
+
     if len(body) <= 1:
-        return False
+        return None
 
     inner = {
         "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
@@ -560,13 +573,34 @@ def send_instagram_daily_insights(
         "version": "1.4",
         "body": body,
     }
-    card = {
+    return {
         "type": "message",
         "attachments": [{
             "contentType": "application/vnd.microsoft.card.adaptive",
             "content": inner,
         }],
     }
+
+
+def send_instagram_daily_insights(
+    posts_df,
+    insights: dict,
+    webhook_url=None,
+    title_override=None,
+    deep_link: str | None = None,
+):
+    """인스타그램 일일 인사이트(+선택적 리뷰 인상표현) → Teams 전송."""
+    if _teams_send_disabled():
+        return False
+    url = webhook_url or TEAMS_WEBHOOK_URL
+    if not url:
+        return False
+
+    card = build_instagram_daily_insights_card(
+        posts_df, insights, title_override=title_override, deep_link=deep_link
+    )
+    if not card:
+        return False
 
     return _post_or_defer(url, card, label="instagram")
 

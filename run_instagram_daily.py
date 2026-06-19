@@ -81,6 +81,7 @@ def run_instagram_daily_for_date(
     title_override: str | None = None,
     deep_link: str | None = None,
     brand_id: str | None = None,
+    review_expressions: list | None = None,
 ) -> bool:
     """Instagram 일일 인사이트를 지정 날짜로 실행합니다.
 
@@ -141,7 +142,7 @@ def run_instagram_daily_for_date(
         return _run_insights_and_send(
             daily_df, targets, target_date, save_keywords,
             teams_webhook_url, title_override, deep_link, brand_id,
-            t_fetch,
+            t_fetch, review_expressions,
         )
     finally:
         _cleanup_insta_media(targets)
@@ -150,7 +151,7 @@ def run_instagram_daily_for_date(
 def _run_insights_and_send(
     daily_df, targets, target_date, save_keywords,
     teams_webhook_url, title_override, deep_link, brand_id,
-    t_fetch,
+    t_fetch, review_expressions=None,
 ) -> bool:
     if daily_df.empty:
         print("  당일 게시물 없음. 종료.")
@@ -266,7 +267,11 @@ def _run_insights_and_send(
     t_pick = time.perf_counter() - t0
     print(f"  [소요] pick_top_for_teams: {t_pick:.1f}초")
 
-    if not has_keywords and selected.empty:
+    review_expressions = review_expressions or []
+    if review_expressions:
+        insights["review_expressions"] = review_expressions
+
+    if not has_keywords and selected.empty and not review_expressions:
         print("  Teams 전송할 내용 없음.")
         return False
 
