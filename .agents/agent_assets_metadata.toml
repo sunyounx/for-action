@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "rOdwoa5LkDGOVi_quxKbz"
+uri = "file://.local/INSTAGRAM_ACCESS_TOKEN_longlived.txt"
+type = "text"
+title = "Instagram 장기 액세스 토큰 (Secret에 붙여넣기)"
