@@ -1,1 +1,2 @@
 - [Brand review-in-instagram flag](brand-review-in-instagram.md) — `review_expressions_in_instagram` merges TOP5 review expressions into IG card; date gaps mean 그저께 can be legitimately empty.
+- [Instagram token invalidation](instagram-token-invalidation.md) — "session has been invalidated" (err 190/460) = password change; auto-refresh can't recover, needs human token re-issue; breaks houseofb combined card.
