@@ -148,12 +148,45 @@ def run_instagram_daily_for_date(
         _cleanup_insta_media(targets)
 
 
+def send_review_only_card(
+    review_expressions,
+    teams_webhook_url=None,
+    title_override=None,
+    deep_link: str | None = None,
+) -> bool:
+    """인스타 인사이트가 없을 때(0건/추출 실패) 리뷰 인상표현만으로 카드를 전송.
+
+    통합 모드에서 '둘 중 하나만 성공해도 알림이 가도록' 하기 위한 폴백.
+    """
+    review_expressions = review_expressions or []
+    if not review_expressions:
+        return False
+    hook = (teams_webhook_url or "").strip() or TEAMS_WEBHOOK_URL
+    ok = send_instagram_daily_insights(
+        pd.DataFrame(),
+        {"review_expressions": review_expressions},
+        webhook_url=hook or None,
+        title_override=title_override,
+        deep_link=deep_link,
+    )
+    print("  Teams 전송 완료 (리뷰 단독)" if ok else "  Teams 전송 실패 (웹훅 URL 확인)")
+    return bool(ok)
+
+
 def _run_insights_and_send(
     daily_df, targets, target_date, save_keywords,
     teams_webhook_url, title_override, deep_link, brand_id,
     t_fetch, review_expressions=None,
 ) -> bool:
+    review_expressions = review_expressions or []
     if daily_df.empty:
+        # 인스타 게시물이 0건이어도 리뷰 인상표현이 있으면 리뷰 단독 카드로 전송.
+        # (둘 중 하나만 성공해도 알림이 가도록)
+        if review_expressions:
+            print("  당일 게시물 없음 → 리뷰 인상표현만 단독 전송 시도")
+            return send_review_only_card(
+                review_expressions, teams_webhook_url, title_override, deep_link
+            )
         print("  당일 게시물 없음. 종료.")
         return False
 
@@ -161,9 +194,19 @@ def _run_insights_and_send(
     print("  인사이트 추출 중...")
     t0 = time.perf_counter()
     keyword_top_n = None if save_keywords else 15
-    insights = extract_insights_for_posts(
-        daily_df, keyword_top_n=keyword_top_n, brand_id=brand_id
-    )
+    try:
+        insights = extract_insights_for_posts(
+            daily_df, keyword_top_n=keyword_top_n, brand_id=brand_id
+        )
+    except Exception as e:
+        # 인스타 인사이트 추출 실패(예: Gemini 오류) → 리뷰 인상표현만이라도 전송.
+        print(f"  [인스타 인사이트] 추출 실패: {str(e).split(chr(10))[0][:160]}")
+        if review_expressions:
+            print("  → 리뷰 인상표현만 단독 전송 시도")
+            return send_review_only_card(
+                review_expressions, teams_webhook_url, title_override, deep_link
+            )
+        raise
     t_insights = time.perf_counter() - t0
     has_keywords = insights.get("keywords") is not None and not insights.get("keywords").empty
     has_notable = insights.get("notable") is not None and not insights.get("notable").empty
@@ -305,11 +348,15 @@ def _run_insights_and_send(
     # 벤치마크 기록
     from pathlib import Path
 
-    bench_path = Path(__file__).parent / "data" / "instagram_benchmark.txt"
-    bench_path.parent.mkdir(exist_ok=True)
-    with open(bench_path, "a", encoding="utf-8") as f:
-        f.write(f"\n--- {datetime.now(KST).strftime('%Y-%m-%d %H:%M')} ({target_date}, {len(daily_df)}건) ---\n")
-        f.write(summary + "\n")
+    # 벤치마크 기록 실패(디스크 등)가 '인스타 실패'로 오인되지 않도록 격리.
+    try:
+        bench_path = Path(__file__).parent / "data" / "instagram_benchmark.txt"
+        bench_path.parent.mkdir(exist_ok=True)
+        with open(bench_path, "a", encoding="utf-8") as f:
+            f.write(f"\n--- {datetime.now(KST).strftime('%Y-%m-%d %H:%M')} ({target_date}, {len(daily_df)}건) ---\n")
+            f.write(summary + "\n")
+    except Exception as ex:
+        print(f"  [경고] 벤치마크 기록 실패: {ex}")
 
     return bool(ok)
 

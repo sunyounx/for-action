@@ -16,6 +16,20 @@ skipping BOTH the full review report pipeline AND the instagram-only notify path
 (`build_instagram_daily_insights_card`) returns `None` when only the title would be present, so an
 empty extraction simply omits the section — it does not error.
 
+## Combined-mode resilience: "either source succeeds → still alert"
+In combined mode the review and Instagram halves can each fail independently, and the alert must still
+go out if EITHER produced content. Three failure paths are individually covered: IG has 0 posts, IG
+insight extraction raises (e.g. Gemini error), and IG fetch raises (e.g. token invalidation). The
+single fallback primitive is `send_review_only_card()` in `run_instagram_daily.py` — reuse it; do not
+invent divergent fallbacks. `send_instagram_daily_insights` already handles IG-only (review fails, IG ok).
+
+**Why:** Gemini 503s and Instagram token invalidation have each caused a whole day's review to be
+silently dropped.
+
+**How to apply:** Guard the caller-side fallback with `not ig_sent` so success paths never double-send,
+and isolate post-send side effects (e.g. benchmark file writes) in try/except so they can't be misread
+as an IG failure that re-triggers the fallback.
+
 ## Data-gap gotcha (houseofb sheet)
 The houseofb review sheet (`total_RD`) is uploaded in batches, so individual calendar dates can have
 ZERO reviews (e.g. 2026-06-17 was empty while 06-18 had data). `date_offset=2` (그저께) can therefore

@@ -29,7 +29,7 @@ from src import embedding_store
 from src.tfidf_corpus import reviews_tfidf_corpus_path, update_reviews_corpus
 from src import db
 
-from run_instagram_daily import run_instagram_daily_for_date
+from run_instagram_daily import run_instagram_daily_for_date, send_review_only_card
 
 # region agent log
 _DEBUG_LOG = "debug-883035.log"
@@ -227,6 +227,19 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
         raise
     except Exception as e:
         print(f"  [Instagram] 스킵/실패: {str(e).split(chr(10))[0][:160]}")
+        # 인스타 단계가 예외로 아무것도 전송하지 못함(예: 토큰 무효화/fetch 실패).
+        # 통합 모드이고 리뷰 인상표현이 있으면 리뷰 단독이라도 전송 (둘 중 하나만 성공해도 알림).
+        if merge_review_exprs and review_expressions and not ig_sent:
+            print(f"  [{blabel}] 인스타 실패 → 리뷰 인상표현만 단독 전송 시도")
+            try:
+                ig_sent = send_review_only_card(
+                    review_expressions,
+                    (brand.get("teams_webhook_url") or "").strip() or None,
+                    f"📱 {brand['name']} 인스타그램 일일 인사이트",
+                    _brand_deep_link(brand),
+                )
+            except Exception as e2:
+                print(f"  [리뷰 단독] 전송 실패: {str(e2).split(chr(10))[0][:160]}")
 
     # 플래그 브랜드: 인스타 카드에 리뷰 인상표현을 통합 발송했으므로 전체 리뷰 리포트는 생략.
     if merge_review_exprs:
