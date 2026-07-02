@@ -136,6 +136,8 @@ def load_pipeline_brands():
         date_offset = _parse_brand_date_offset(item.get("date_offset", 1))
         expressions_to_chat = bool(item.get("expressions_to_chat"))
         review_expressions_in_instagram = bool(item.get("review_expressions_in_instagram"))
+        expressions_webhook_url = (item.get("expressions_webhook_url") or "").strip()
+        disable_notify_card = bool(item.get("disable_notify_card"))
         out.append(
             _merge_brand_teams_from_env(
                 {
@@ -151,6 +153,8 @@ def load_pipeline_brands():
                     "date_offset": date_offset,
                     "expressions_to_chat": expressions_to_chat,
                     "review_expressions_in_instagram": review_expressions_in_instagram,
+                    "expressions_webhook_url": expressions_webhook_url,
+                    "disable_notify_card": disable_notify_card,
                 }
             )
         )

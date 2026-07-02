@@ -489,17 +489,25 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
     no_chat = getattr(args, "no_chat", False)
     notify_wh = (notify_link or TEAMS_WEBHOOK_URL_NOTIFY or "").strip()
     split_expr = bool(brand.get("expressions_to_chat")) if brand else False
+    # 인상적 표현 카드 전용 웹훅(브랜드별). 지정 시 notify 방 대신 이 방(예: 크리에이티브)으로만 발송.
+    expr_wh = (brand.get("expressions_webhook_url") or "").strip() if brand else ""
+    expr_dedicated = bool(expr_wh)
+    expr_wh = expr_wh or notify_wh
+    # 딥링크(도착 알림) 카드 발송 중단 플래그(브랜드별).
+    disable_notify_card = bool(brand.get("disable_notify_card")) if brand else False
     if no_chat:
         print("  [CHAT] --no-chat 플래그 → 채팅방 전송 건너뜀")
     else:
-        if split_expr and notify_wh:
+        if split_expr and expr_wh:
             send_expressions_to_chat(
                 results,
-                webhook_url=notify_wh,
+                webhook_url=expr_wh,
                 brand_label=brand_label,
-                deep_link=deep_link,
+                deep_link=None if expr_dedicated else deep_link,
             )
-        if sent:
+        if disable_notify_card:
+            print(f"  [{blabel}] disable_notify_card=true → 딥링크 알림 카드 건너뜀")
+        elif sent:
             if not notify_wh:
                 print("  [NOTIFY] TEAMS_WEBHOOK_URL_NOTIFY(또는 브랜드별) 미설정 - 건너뜀")
             else:
