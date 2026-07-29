@@ -1,2 +1,3 @@
 - [Brand review-in-instagram flag](brand-review-in-instagram.md) — `review_expressions_in_instagram` merges TOP5 review expressions into IG card; date gaps mean 그저께 can be legitimately empty.
+- [Autoscale kills night pipeline](autoscale-pipeline-restarts.md) — autoscale can recycle instances mid 1–4h 01:00 KST compute, leaving 11:00 send queue empty; use VM deployment.
 - [Instagram token invalidation](instagram-token-invalidation.md) — "session has been invalidated" (err 190/460) = password change; auto-refresh can't recover, needs human token re-issue; breaks houseofb combined card.
