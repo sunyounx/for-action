@@ -14,7 +14,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-from src.config import BASE_DIR, INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_USER_ID, INSTAGRAM_TARGETS
+from src.config import BASE_DIR, get_instagram_token, INSTAGRAM_USER_ID, INSTAGRAM_TARGETS
 
 DATA_DIR = BASE_DIR / "data"
 INSTA_CACHE_PATH = DATA_DIR / "insta_cache.parquet"
@@ -42,7 +42,8 @@ def fetch_business_discovery(target_username: str, limit: int = 25):
     Returns:
         list[dict]: 미디어 목록
     """
-    if not INSTAGRAM_ACCESS_TOKEN or not INSTAGRAM_USER_ID:
+    access_token = get_instagram_token()
+    if not access_token or not INSTAGRAM_USER_ID:
         raise ValueError("INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_USER_ID가 .env에 설정되어야 합니다.")
 
     # children 제외하고 먼저 시도 (일부 환경에서 children 오류)
@@ -51,7 +52,7 @@ def fetch_business_discovery(target_username: str, limit: int = 25):
     url = f"{GRAPH_API_BASE}/{INSTAGRAM_USER_ID}"
     params = {
         "fields": fields,
-        "access_token": INSTAGRAM_ACCESS_TOKEN,
+        "access_token": access_token,
     }
 
     resp = requests.get(url, params=params, timeout=30)

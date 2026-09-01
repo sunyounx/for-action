@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import os
 import time
+from datetime import datetime, timezone
 
 import psycopg2
 import psycopg2.pool
@@ -232,6 +233,12 @@ def init_tables():
     ALTER TABLE pending_teams ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending';
     ALTER TABLE pending_teams ADD COLUMN IF NOT EXISTS claimed_at TEXT;
     CREATE INDEX IF NOT EXISTS idx_pending_teams_status ON pending_teams(status, id);
+
+    CREATE TABLE IF NOT EXISTS app_secrets (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT
+    );
     """
     conn = get_conn()
     try:
@@ -246,3 +253,60 @@ def init_tables():
         raise
     finally:
         put_conn(conn)
+
+
+# ---------------------------------------------------------------------------
+# app_secrets: 런타임에 갱신되는 자격증명(예: Instagram 장기 토큰) 영속화
+# ---------------------------------------------------------------------------
+
+_SECRETS_TABLE_READY = False
+
+_SECRETS_DDL = """
+CREATE TABLE IF NOT EXISTS app_secrets (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT
+);
+"""
+
+
+def _ensure_secrets_table():
+    """init_tables()를 거치지 않는 진입점(배치 스크립트 등)에서도 동작하도록 보장."""
+    global _SECRETS_TABLE_READY
+    if _SECRETS_TABLE_READY:
+        return
+    execute(_SECRETS_DDL)
+    _SECRETS_TABLE_READY = True
+
+
+def get_secret(key: str) -> str | None:
+    """DB에 저장된 값을 읽습니다. DATABASE_URL 미설정 환경에서는 None."""
+    if not os.getenv("DATABASE_URL"):
+        return None
+    _ensure_secrets_table()
+    result = execute("SELECT value FROM app_secrets WHERE key = %s", (key,), fetch=True)
+    if not result:
+        return None
+    _cols, rows = result
+    if not rows:
+        return None
+    value = (rows[0][0] or "").strip()
+    return value or None
+
+
+def set_secret(key: str, value: str) -> bool:
+    """값을 upsert 합니다. DATABASE_URL 미설정 환경에서는 저장하지 않고 False."""
+    if not os.getenv("DATABASE_URL"):
+        logger.warning("DATABASE_URL 미설정 — app_secrets에 %s 저장을 건너뜁니다.", key)
+        return False
+    _ensure_secrets_table()
+    execute(
+        """
+        INSERT INTO app_secrets (key, value, updated_at)
+        VALUES (%s, %s, %s)
+        ON CONFLICT (key) DO UPDATE
+            SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at
+        """,
+        (key, value, datetime.now(timezone.utc).isoformat()),
+    )
+    return True

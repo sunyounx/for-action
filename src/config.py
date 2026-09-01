@@ -178,7 +178,14 @@ DISABLE_TEAMS_SEND = (os.getenv("DISABLE_TEAMS_SEND", "") or "").strip().lower()
 FFMPEG_PATH = os.getenv("FFMPEG_PATH", "").strip()
 
 # Instagram (Business Discovery)
-INSTAGRAM_ACCESS_TOKEN = os.getenv("INSTAGRAM_ACCESS_TOKEN", "").strip()
+# 토큰은 런타임(token_refresh)에 갱신되므로 모듈 상수로 스냅샷하지 않습니다.
+# 반드시 get_instagram_token()으로 호출 시점에 읽으세요.
+
+
+def get_instagram_token() -> str:
+    return (os.getenv("INSTAGRAM_ACCESS_TOKEN", "") or "").strip()
+
+
 INSTAGRAM_USER_ID = os.getenv("INSTAGRAM_USER_ID", "").strip()
 INSTAGRAM_TARGETS = [t.strip() for t in os.getenv("INSTAGRAM_TARGETS", "").split(",") if t.strip()]
 # VIDEO 텍스트: transcript | ocr | both(둘 다) | gemini(1회 API 전사+OCR, 가장 빠름)

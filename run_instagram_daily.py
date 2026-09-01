@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.config import BASE_DIR, INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_USER_ID, INSTAGRAM_TARGETS, TEAMS_WEBHOOK_URL
+from src.config import BASE_DIR, get_instagram_token, INSTAGRAM_USER_ID, INSTAGRAM_TARGETS, TEAMS_WEBHOOK_URL
 from src.instagram_client import fetch_posts_by_date, INSTA_MEDIA_DIR
 from src.instagram_insights import extract_insights_for_posts, pick_top_for_teams
 from src.notifier import send_instagram_daily_insights
@@ -105,7 +105,14 @@ def run_instagram_daily_for_date(
 
     targets = list(instagram_targets) if instagram_targets is not None else list(INSTAGRAM_TARGETS)
 
-    if not INSTAGRAM_ACCESS_TOKEN or not INSTAGRAM_USER_ID or not targets:
+    # DB에 저장된 최신 토큰을 os.environ에 반영하고, 필요하면 갱신까지 수행
+    from src.token_refresh import ensure_valid_token
+    try:
+        ensure_valid_token()
+    except Exception as e:
+        print(f"  [Instagram] 토큰 검증/갱신 실패 (기존 토큰으로 계속): {e}")
+
+    if not get_instagram_token() or not INSTAGRAM_USER_ID or not targets:
         raise RuntimeError("INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_USER_ID, INSTAGRAM_TARGETS(또는 인자)가 필요합니다.")
 
     now = datetime.now(KST)
