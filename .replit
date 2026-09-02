@@ -19,7 +19,7 @@ packages = [
 ]
 
 [deployment]
-deploymentTarget = "cloudrun"
+deploymentTarget = "gce"
 build = ["sh", "-c", "pip install -r requirements.txt && python scripts/warm_models.py"]
 run = ["gunicorn", "--bind=0.0.0.0:5000", "--timeout=300", "--workers=1", "--threads=2", "--capture-output", "--log-level=info", "server:app"]
 
