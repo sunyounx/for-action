@@ -211,6 +211,8 @@ def _run_insights_and_send(
     has_keywords = insights.get("keywords") is not None and not insights.get("keywords").empty
     has_notable = insights.get("notable") is not None and not insights.get("notable").empty
     print(f"  인사이트 추출 완료 (키워드: {has_keywords}, 주목영상: {has_notable})")
+    if insights.get("extraction_warning"):
+        print(f"  [경고] {insights['extraction_warning']}")
     print(f"  [소요] extract_insights_for_posts: {t_insights:.1f}초")
 
     if save_keywords and insights.get("keywords") is not None and not insights["keywords"].empty:
@@ -314,7 +316,12 @@ def _run_insights_and_send(
     if review_expressions:
         insights["review_expressions"] = review_expressions
 
-    if not has_keywords and selected.empty and not review_expressions:
+    if (
+        not has_keywords
+        and selected.empty
+        and not review_expressions
+        and not insights.get("extraction_warning")
+    ):
         print("  Teams 전송할 내용 없음.")
         return False
 

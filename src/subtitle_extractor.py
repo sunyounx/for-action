@@ -1,6 +1,8 @@
 """영상에서 번인 자막 추출 - ffmpeg 프레임 추출 + EasyOCR."""
 
+import os
 import shutil
+import signal
 import subprocess
 import tempfile
 from pathlib import Path
@@ -12,6 +14,18 @@ EASYOCR_MODEL_STORAGE = BASE_DIR / "models" / "easyocr"
 
 # EasyOCR Reader 싱글톤 (한 번만 로드, 재사용)
 _ocr_reader = None
+
+
+def _set_parent_death_signal() -> None:
+    """Prevent ffmpeg from surviving a killed media worker on Linux."""
+    if os.name != "posix":
+        return
+    try:
+        import ctypes
+
+        ctypes.CDLL(None).prctl(1, signal.SIGKILL)
+    except (AttributeError, OSError, ValueError):
+        return
 
 
 def _get_ocr_reader(lang=None):
@@ -61,7 +75,10 @@ def extract_frames_from_video(video_path: Path, fps: float = 0.5, max_frames: in
             "-q:v", "2",
             out_pattern,
         ]
-        subprocess.run(cmd, capture_output=True, timeout=120, check=False)
+        run_kwargs = {"capture_output": True, "timeout": 120, "check": False}
+        if os.name == "posix":
+            run_kwargs["preexec_fn"] = _set_parent_death_signal
+        subprocess.run(cmd, **run_kwargs)
         frames = sorted(out_dir.glob("frame_*.png"))
         return frames, out_dir
     except (subprocess.TimeoutExpired, FileNotFoundError) as e:
@@ -69,7 +86,9 @@ def extract_frames_from_video(video_path: Path, fps: float = 0.5, max_frames: in
         return [], out_dir
 
 
-def extract_subtitles_from_video(video_path: Path, fps: float = 0.5, lang: list = None) -> str:
+def extract_subtitles_from_video(
+    video_path: Path, fps: float = 0.5, lang: list = None, strict: bool = False
+) -> str:
     """영상에서 번인 자막 추출 (EasyOCR).
 
     Args:
@@ -99,6 +118,8 @@ def extract_subtitles_from_video(video_path: Path, fps: float = 0.5, lang: list 
                 shutil.rmtree(out_dir, ignore_errors=True)
             except Exception:
                 pass
+        if strict:
+            raise RuntimeError("EasyOCR initialization failed")
         return ""
 
     seen = set()
@@ -123,7 +144,9 @@ def extract_subtitles_from_video(video_path: Path, fps: float = 0.5, lang: list 
     return "\n".join(lines).strip()
 
 
-def extract_text_from_image(image_path: Path, lang: list = None) -> str:
+def extract_text_from_image(
+    image_path: Path, lang: list = None, strict: bool = False
+) -> str:
     """이미지에서 텍스트 추출 (EasyOCR).
 
     Args:
@@ -141,6 +164,8 @@ def extract_text_from_image(image_path: Path, lang: list = None) -> str:
 
     reader = _get_ocr_reader(lang)
     if reader is None:
+        if strict:
+            raise RuntimeError("EasyOCR initialization failed")
         return ""
 
     result = reader.readtext(str(image_path))

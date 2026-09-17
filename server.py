@@ -8,6 +8,7 @@ import traceback
 from datetime import datetime, timedelta, timezone
 
 from flask import Flask, jsonify, request
+from src.process_runner import run_logged_process
 
 KST = timezone(timedelta(hours=9))
 
@@ -16,10 +17,11 @@ logger = logging.getLogger("pipeline")
 
 app = Flask(__name__)
 
-# 06시 계산 파이프라인 최대 실행 시간(초). 작업이 1~4시간까지 걸릴 수 있어 6시간 여유.
+# 계산 파이프라인의 실제 경과시간 제한. stdout 출력 유무와 무관하게 적용.
 PIPELINE_TIMEOUT_SEC = 6 * 3600
 
-last_run = {"reviews": None, "instagram": None, "status": "idle", "error": None}
+last_run = {"reviews": None, "instagram": None, "status": "idle", "error": None,
+            "started_at": None, "last_progress_at": None}
 _lock = threading.Lock()
 _scheduler_started = False
 
@@ -40,6 +42,8 @@ def _daily_job(no_chat=False, defer=False):
             return
         last_run["status"] = "running"
         last_run["error"] = None
+        last_run["started_at"] = _now_kst().isoformat()
+        last_run["last_progress_at"] = None
 
     mode = "계산(전송 보류)" if defer else "계산+즉시전송"
     logger.info(f"스케줄 실행 시작 [{mode}]: {_now_kst().strftime('%Y-%m-%d %H:%M:%S KST')}")
@@ -55,34 +59,24 @@ def _daily_job(no_chat=False, defer=False):
             if defer:
                 # 01시 계산 단계: 모든 Teams 전송을 큐에 적재만 하고, 11시 _send_job이 일괄 발송
                 env["TEAMS_DEFER"] = "1"
-            proc = subprocess.Popen(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                env=env,
-            )
-            stdout_lines = []
-            for line in proc.stdout:
-                line = line.rstrip("\n")
-                stdout_lines.append(line)
+            def log_line(line):
                 logger.info(f"[pipeline] {line}")
-            # 계산이 1~4시간 걸릴 수 있으므로 넉넉히 6시간. 초과 시 자식 프로세스를 반드시 종료해
-            # 좀비 프로세스가 계속 돌며 큐에 payload를 추가 적재하는 일을 막는다.
+                with _lock:
+                    last_run["last_progress_at"] = _now_kst().isoformat()
+
             try:
-                proc.wait(timeout=PIPELINE_TIMEOUT_SEC)
+                returncode = run_logged_process(
+                    cmd, env=env, timeout=PIPELINE_TIMEOUT_SEC, on_line=log_line,
+                    on_heartbeat=lambda elapsed: logger.info(
+                        "[pipeline watchdog] 실행 중: %s초 경과", elapsed),
+                )
             except subprocess.TimeoutExpired:
-                proc.kill()
-                try:
-                    proc.wait(timeout=30)
-                except Exception:
-                    pass
                 raise RuntimeError(
                     f"main.py 시간 초과({PIPELINE_TIMEOUT_SEC}s) — 프로세스를 강제 종료했습니다."
                 )
 
-            if proc.returncode != 0:
-                raise RuntimeError(f"main.py exited with code {proc.returncode}")
+            if returncode != 0:
+                raise RuntimeError(f"main.py exited with code {returncode}")
 
             with _lock:
                 now = _now_kst().isoformat()
@@ -100,6 +94,7 @@ def _daily_job(no_chat=False, defer=False):
 
     t = threading.Thread(target=_run, daemon=True)
     t.start()
+    return t
 
 
 def _send_job():
@@ -201,6 +196,8 @@ def index():
         "last_reviews_run": info["reviews"],
         "last_instagram_run": info["instagram"],
         "last_error": info["error"],
+        "started_at": info["started_at"],
+        "last_progress_at": info["last_progress_at"],
         "server_time_kst": _now_kst().strftime("%Y-%m-%d %H:%M:%S KST"),
     })
 

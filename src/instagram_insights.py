@@ -1,12 +1,16 @@
 """Instagram 인사이트 - TF-IDF 키워드 + 주목할 만한 영상."""
 
+import json
+import os
 import re
+import signal
+import subprocess
+import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-import google.generativeai as genai
 import pandas as pd
 
 from src.config import BASE_DIR, GEMINI_API_KEY, FFMPEG_PATH, INSTAGRAM_VIDEO_MODE
@@ -14,9 +18,12 @@ from src.copy_persona import build_notable_posts_prompt
 from src.instagram_keywords import compute_tfidf_keywords
 from src.subtitle_extractor import extract_subtitles_from_video, extract_text_from_image
 
-genai.configure(api_key=GEMINI_API_KEY)
-model = genai.GenerativeModel("gemini-2.5-flash")
-model_fast = genai.GenerativeModel("gemini-2.5-flash")
+# Keep the parent process light.  In particular, do not import/configure the
+# Gemini client or load an OCR model merely to process caption-only posts.
+genai = None
+model = None
+model_fast = None
+MEDIA_WORKER_MODULE = "src.instagram_media_worker"
 
 # pydub ffmpeg 경로
 def _setup_ffmpeg_path():
@@ -85,12 +92,41 @@ TREND_EXPRESSIONS_PROMPT = """아래는 인스타그램 게시물에서 추출�
 """
 
 
+def _get_gemini_model(fast: bool = False):
+    """Lazily initialize Gemini in whichever process actually needs it."""
+    global genai, model, model_fast
+    if genai is None:
+        import google.generativeai as _genai
+
+        _genai.configure(api_key=GEMINI_API_KEY)
+        genai = _genai
+    if fast:
+        if model_fast is None:
+            model_fast = genai.GenerativeModel("gemini-2.5-flash")
+        return model_fast
+    if model is None:
+        model = genai.GenerativeModel("gemini-2.5-flash")
+    return model
+
+
 def _call_gemini(contents, label="Gemini", use_model=None):
-    target_model = use_model or model
+    target_model = use_model or _get_gemini_model()
+    request_timeout = max(1.0, float(os.getenv("GEMINI_REQUEST_TIMEOUT_SEC", "90")))
     for attempt in range(3):
         try:
-            response = target_model.generate_content(contents)
+            # request_options is supported by google-generativeai and prevents
+            # an HTTP call from turning a per-post timeout into an unbounded
+            # wait.  Do not retry with an unbounded call if an old client
+            # rejects the option.
+            response = target_model.generate_content(
+                contents, request_options={"timeout": request_timeout}
+            )
             return response.text.strip() if response.text else None
+        except TypeError as e:
+            if "request_options" not in str(e):
+                raise
+            print(f"  [{label}] 요청 타임아웃 옵션을 지원하지 않는 클라이언트입니다.")
+            return None
         except Exception as e:
             err_str = str(e)
             if "quota" in err_str.lower() or "billing" in err_str.lower():
@@ -149,9 +185,16 @@ def _wait_gemini_file_active(uploaded, timeout_s: int = 60, poll_s: float = 2.0)
 def get_audio_transcript(audio_path: Path) -> str | None:
     uploaded = None
     try:
+        _get_gemini_model(fast=True)
         uploaded = genai.upload_file(str(audio_path), mime_type="audio/mpeg")
-        _wait_gemini_file_active(uploaded, timeout_s=60, poll_s=2.0)
-        return _call_gemini([uploaded, TRANSCRIPT_PROMPT], label="Gemini Audio 전사", use_model=model_fast)
+        if not _wait_gemini_file_active(uploaded, timeout_s=60, poll_s=2.0):
+            print("  [Gemini Audio 전사] 파일이 ACTIVE 상태가 되지 않아 건너뜁니다.")
+            return None
+        return _call_gemini(
+            [uploaded, TRANSCRIPT_PROMPT],
+            label="Gemini Audio 전사",
+            use_model=_get_gemini_model(fast=True),
+        )
     except Exception as e:
         print(f"  [Gemini Audio 전사] 오류: {e}")
         return None
@@ -172,9 +215,18 @@ def extract_video_text_via_gemini(video_path: Path) -> str | None:
     mime_type = mime_map.get(suffix, "video/mp4")
     uploaded = None
     try:
+        _get_gemini_model(fast=True)
+        # google-generativeai's upload_file has no request_options parameter;
+        # the surrounding disposable media worker supplies the hard deadline.
         uploaded = genai.upload_file(str(video_path), mime_type=mime_type)
-        _wait_gemini_file_active(uploaded, timeout_s=120, poll_s=3.0)
-        return _call_gemini([uploaded, VIDEO_TEXT_PROMPT], label="Gemini Video 전사+OCR", use_model=model_fast)
+        if not _wait_gemini_file_active(uploaded, timeout_s=120, poll_s=3.0):
+            print("  [Gemini Video] 파일이 ACTIVE 상태가 되지 않아 건너뜁니다.")
+            return None
+        return _call_gemini(
+            [uploaded, VIDEO_TEXT_PROMPT],
+            label="Gemini Video 전사+OCR",
+            use_model=_get_gemini_model(fast=True),
+        )
     except Exception as e:
         print(f"  [Gemini Video] 오류: {e}")
         return None
@@ -187,73 +239,191 @@ def extract_video_text_via_gemini(video_path: Path) -> str | None:
 
 
 def extract_content_text_for_post(row: dict, data_dir: Path) -> str:
-    """게시물 1건에서 텍스트 추출 (캡션 + 전사 + OCR).
-    추출 완료 후 로컬 미디어 파일을 즉시 삭제하여 디스크 공간을 확보합니다."""
-    parts = []
-    caption = str(row.get("caption", "") or "").strip()
-    if caption:
-        parts.append(caption)
+    """Backward-compatible one-post API using the hard process boundary."""
+    text, _status, _detail = _extract_one_post_isolated(row, data_dir)
+    return text
 
-    local_path = row.get("local_path", "")
-    media_type = str(row.get("media_type", "")).upper()
-    full_path = data_dir / local_path if local_path else None
 
+def _worker_timeout_seconds() -> float:
+    """Per-media hard limit; deliberately conservative for VM memory safety."""
     try:
-        if full_path and full_path.exists():
-            if media_type == "VIDEO":
-                if INSTAGRAM_VIDEO_MODE == "gemini":
-                    text = extract_video_text_via_gemini(full_path)
-                    if text:
-                        parts.append(text.strip())
-                else:
-                    use_transcript = INSTAGRAM_VIDEO_MODE in ("transcript", "both")
-                    use_ocr = INSTAGRAM_VIDEO_MODE in ("ocr", "both")
-                    if use_transcript:
-                        transcript = ""
-                        audio_path = extract_audio_from_video(full_path)
-                        if audio_path:
-                            try:
-                                transcript = get_audio_transcript(audio_path) or ""
-                            finally:
-                                try:
-                                    audio_path.unlink(missing_ok=True)
-                                except Exception:
-                                    pass
-                        if transcript:
-                            parts.append(transcript.strip())
-                    if use_ocr:
-                        subtitles = extract_subtitles_from_video(full_path, fps=0.5)
-                        if subtitles:
-                            parts.append(subtitles.strip())
-            elif media_type == "IMAGE":
-                ocr_text = extract_text_from_image(full_path)
-                if ocr_text:
-                    parts.append(ocr_text.strip())
-    finally:
-        if full_path and full_path.exists():
+        return max(1.0, float(os.getenv("INSTAGRAM_TEXT_EXTRACT_TIMEOUT_SEC", "180")))
+    except (TypeError, ValueError):
+        return 180.0
+
+
+def _worker_command(input_path: Path, output_path: Path) -> list[str]:
+    return [
+        sys.executable,
+        "-m",
+        MEDIA_WORKER_MODULE,
+        "--input",
+        str(input_path),
+        "--output",
+        str(output_path),
+    ]
+
+
+def _kill_process_tree(process: subprocess.Popen) -> None:
+    """Kill a worker and all descendants without waiting on a stuck child."""
+    if os.name == "posix":
+        try:
+            # Do not gate this on process.poll(): a worker can have exited
+            # while an inherited stdout/stderr pipe remains open in ffmpeg.
+            # Its dedicated process group still needs to be reaped.
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    else:  # pragma: no cover - exercised on Windows deployments
+        if process.poll() is None:
             try:
-                full_path.unlink(missing_ok=True)
-            except Exception:
+                process.kill()
+            except ProcessLookupError:
                 pass
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        # Popen.wait() must not be allowed to turn a timed-out worker into a
+        # second hang.  There is no useful result left to recover.
+        pass
+    try:
+        process.communicate(timeout=1)
+    except (subprocess.TimeoutExpired, OSError):
+        for stream in (getattr(process, "stdout", None), getattr(process, "stderr", None)):
+            if stream is not None:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
 
-    return "\n".join(parts).strip()
+
+def _run_media_worker(media_path: Path, media_type: str, timeout_s: float) -> tuple[str, str, str]:
+    """Run one media extraction in a disposable process.
+
+    Returns ``(text, status, detail)``.  The worker owns all OCR/Gemini model
+    memory, so a timeout or native-library crash cannot poison the parent.
+    """
+    with tempfile.TemporaryDirectory(prefix="insta_extract_") as tmp:
+        tmp_dir = Path(tmp)
+        input_path = tmp_dir / "input.json"
+        output_path = tmp_dir / "output.json"
+        input_path.write_text(
+            json.dumps({"media_path": str(media_path), "media_type": media_type}),
+            encoding="utf-8",
+        )
+        kwargs = {
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.PIPE,
+            "text": True,
+            "cwd": str(BASE_DIR),
+        }
+        if os.name == "posix":
+            kwargs["start_new_session"] = True
+        else:  # pragma: no cover - exercised on Windows deployments
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        process = None
+        try:
+            process = subprocess.Popen(_worker_command(input_path, output_path), **kwargs)
+            try:
+                process.communicate(timeout=timeout_s)
+            except subprocess.TimeoutExpired:
+                _kill_process_tree(process)
+                return "", "degraded_timeout", "worker timeout"
+            if process.returncode != 0:
+                # Never echo child output: it may contain an API error with a
+                # token, URL, or media filename.  The status remains explicit.
+                return "", "degraded_worker_error", f"worker exit {process.returncode}"
+            try:
+                result = json.loads(output_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                return "", "degraded_worker_error", "invalid worker result"
+            if not isinstance(result, dict) or result.get("ok") is not True:
+                return "", "degraded_worker_error", "worker reported failure"
+            text = str(result.get("text", "") or "").strip()
+            if result.get("degraded") is True:
+                return text, "degraded_worker_partial", "one extraction path failed"
+            return text, "ok" if text else "ok_no_additional_text", ""
+        except (OSError, ValueError) as e:
+            return "", "degraded_worker_error", type(e).__name__
+        finally:
+            if process is not None and process.poll() is None:
+                _kill_process_tree(process)
 
 
-def extract_content_for_all_posts(posts_df: pd.DataFrame, max_workers: int = 3) -> pd.DataFrame:
-    """모든 게시물에 content_text 추출 (병렬). max_workers: Gemini rate limit 고려해 2~3 권장."""
+def _extract_one_post_isolated(row: dict, data_dir: Path) -> tuple[str, str, str]:
+    """Caption fast path plus isolated media extraction."""
+    raw_caption = row.get("caption", "")
+    caption = "" if pd.isna(raw_caption) else str(raw_caption or "").strip()
+    local_path = row.get("local_path", "")
+    media_type = str(row.get("media_type", "") or "").upper()
+    if local_path is None or (isinstance(local_path, float) and pd.isna(local_path)):
+        local_path = ""
+    if not str(local_path).strip():
+        return caption, "caption_only" if caption else "no_text", ""
+
+    full_path = data_dir / str(local_path).strip()
+    if not full_path.exists():
+        return caption, "degraded_missing_media", "media file missing"
+    if media_type not in {"VIDEO", "IMAGE"}:
+        return caption, "degraded_unsupported_media", "unsupported media type"
+
+    text, status, detail = _run_media_worker(full_path, media_type, _worker_timeout_seconds())
+    try:
+        full_path.unlink(missing_ok=True)
+    except OSError:
+        pass
+    combined = "\n".join(part for part in (caption, text) if part).strip()
+    return combined, status, detail
+
+
+def extract_content_for_all_posts(posts_df: pd.DataFrame, max_workers: int = 1) -> pd.DataFrame:
+    """Extract every post with hard-isolated, bounded media workers.
+
+    ``max_workers`` is retained for API compatibility, but defaults to one:
+    OCR and video decoders are memory-heavy.  Every future is bounded by the
+    child-process timeout, unlike the previous in-process thread pool.
+    """
     df = posts_df.copy()
     rows = [row.to_dict() for _, row in df.iterrows()]
     texts = [None] * len(rows)
-    with ThreadPoolExecutor(max_workers=max_workers) as ex:
-        futures = {ex.submit(extract_content_text_for_post, r, DATA_DIR): i for i, r in enumerate(rows)}
+    statuses = [None] * len(rows)
+    try:
+        worker_count = max(1, min(int(max_workers), 4))
+    except (TypeError, ValueError):
+        worker_count = 1
+    with ThreadPoolExecutor(max_workers=worker_count) as ex:
+        futures = {}
+        for i, row in enumerate(rows):
+            print(f"  [content_extract] {i + 1}/{len(rows)} 시작", flush=True)
+            futures[ex.submit(_extract_one_post_isolated, row, DATA_DIR)] = i
         for f in as_completed(futures):
             i = futures[f]
             try:
-                texts[i] = f.result()
+                texts[i], statuses[i], detail = f.result()
+                if statuses[i].startswith("degraded"):
+                    suffix = f" ({detail})" if detail else ""
+                    print(
+                        f"  [content_extract] {i + 1}/{len(rows)} 실패: "
+                        f"{statuses[i]} — 캡션 유지{suffix}",
+                        flush=True,
+                    )
+                else:
+                    print(
+                        f"  [content_extract] {i + 1}/{len(rows)} 완료: {statuses[i]}",
+                        flush=True,
+                    )
             except Exception as e:
-                print(f"  [content_extract] 게시물 {i} 실패: {str(e).split(chr(10))[0][:120]}")
-                texts[i] = ""
+                raw_caption = rows[i].get("caption", "")
+                caption = "" if pd.isna(raw_caption) else str(raw_caption or "").strip()
+                texts[i] = caption
+                statuses[i] = "degraded_parent_error"
+                print(
+                    f"  [content_extract] {i + 1}/{len(rows)} 실패: "
+                    f"degraded_parent_error — 캡션 유지 ({type(e).__name__})",
+                    flush=True,
+                )
     df["content_text"] = texts
+    df["content_extraction_status"] = statuses
     return df
 
 
@@ -375,25 +545,46 @@ def build_insights(
     posts_df: pd.DataFrame,
     keyword_top_n: int | None = 15,
     brand_id: str | None = None,
+    *,
+    include_warning: bool = False,
 ) -> tuple:
     """TF-IDF 키워드 + 주목할 만한 영상 + 트렌드 어구 생성.
     트렌드 어구는 수집 텍스트 대조로 verified/source_snippet이 붙음.
 
     Returns:
-        (keywords_df, notable_df, keywords_per_post, trend_expressions, scripted_texts_count, content_text_by_media_id)
+        Existing six values.  ``include_warning=True`` appends the optional
+        extraction warning for the public insights wrapper.
     """
+    def pack(*values, warning=None):
+        return values + (warning,) if include_warning else values
+
     if posts_df.empty:
-        return pd.DataFrame(), pd.DataFrame(), {}
+        return pack(pd.DataFrame(), pd.DataFrame(), {}, [], 0, {}, warning=None)
 
     t0 = time.perf_counter()
     print("  [1/3] 텍스트 추출 중...")
     df_with_content = extract_content_for_all_posts(posts_df)
     t_text = time.perf_counter() - t0
     print(f"  [소요] 텍스트 추출: {t_text:.1f}초")
+    degraded_count = int(
+        df_with_content["content_extraction_status"]
+        .fillna("")
+        .astype(str)
+        .str.startswith("degraded")
+        .sum()
+    )
+    extraction_warning = (
+        f"텍스트 추출 일부 실패: {degraded_count}/{len(df_with_content)}건 "
+        "— 캡션 또는 추출 가능한 텍스트만 사용"
+        if degraded_count
+        else None
+    )
+    if extraction_warning:
+        print(f"  [경고] {extraction_warning}")
     has_content = df_with_content["content_text"].str.len().fillna(0) > 0
     if not has_content.any():
         print("  [경고] 추출된 텍스트 없음.")
-        return pd.DataFrame(), pd.DataFrame(), {}, [], 0, {}
+        return pack(pd.DataFrame(), pd.DataFrame(), {}, [], 0, {}, warning=extraction_warning)
 
     content_text_by_media_id: dict[str, str] = {}
     if "media_id" in df_with_content.columns:
@@ -446,7 +637,15 @@ def build_insights(
     print(f"  트렌드 어구 {len(trend_expressions)}개 (원문 출처 확인: {n_verified}개)")
     print(f"  [소요] 트렌드 어구: {time.perf_counter() - t0:.1f}초")
 
-    return keywords_df, notable_df, keywords_per_post, trend_expressions, len(scripted_texts), content_text_by_media_id
+    return pack(
+        keywords_df,
+        notable_df,
+        keywords_per_post,
+        trend_expressions,
+        len(scripted_texts),
+        content_text_by_media_id,
+        warning=extraction_warning,
+    )
 
 
 # 하위 호환: 기존 run_instagram_daily에서 사용
@@ -455,7 +654,7 @@ def extract_insights_for_posts(
     keyword_top_n: int | None = 15,
     brand_id: str | None = None,
 ) -> dict:
-    """신규: keywords_df + notable_df + keywords_per_post + trend_expressions + scripted_texts_count + content_text_by_media_id 반환."""
+    """Return insights plus an optional media-extraction warning."""
     (
         keywords_df,
         notable_df,
@@ -463,8 +662,9 @@ def extract_insights_for_posts(
         trend_expressions,
         scripted_texts_count,
         content_text_by_media_id,
+        extraction_warning,
     ) = build_insights(
-        posts_df, keyword_top_n=keyword_top_n, brand_id=brand_id
+        posts_df, keyword_top_n=keyword_top_n, brand_id=brand_id, include_warning=True
     )
     return {
         "keywords": keywords_df,
@@ -473,6 +673,7 @@ def extract_insights_for_posts(
         "trend_expressions": trend_expressions,
         "scripted_texts_count": scripted_texts_count,
         "content_text_by_media_id": content_text_by_media_id,
+        "extraction_warning": extraction_warning,
     }
 
 
