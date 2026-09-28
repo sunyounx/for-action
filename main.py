@@ -221,6 +221,7 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
             deep_link=_brand_deep_link(brand),
             brand_id=(brand["id"] if brand else None),
             review_expressions=review_expressions if merge_review_exprs else None,
+            chat_webhook_url=((brand.get("chat_webhook_url") or "").strip() or None) if merge_review_exprs else None,
         )
     except TeamsQueueError:
         # defer 큐 적재 실패는 치명적 → swallow하지 않고 브랜드 루프의 버그방 에러 알림으로 승격
@@ -237,6 +238,7 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
                     (brand.get("teams_webhook_url") or "").strip() or None,
                     f"📱 {brand['name']} 인스타그램 일일 인사이트",
                     _brand_deep_link(brand),
+                    chat_webhook_url=(brand.get("chat_webhook_url") or "").strip() or None,
                 )
             except Exception as e2:
                 print(f"  [리뷰 단독] 전송 실패: {str(e2).split(chr(10))[0][:160]}")

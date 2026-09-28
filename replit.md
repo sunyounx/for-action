@@ -85,3 +85,5 @@ python main.py --date 2026-03-14
 - `review_expressions_in_instagram` — Merge the TOP 5 review "인상적인 표현" into the brand's
   Instagram Adaptive Card as a SINGLE combined Teams message (no separate review report card).
   Requires `google_sheets_url`/`google_sheets_worksheet`. Used by `houseofb`.
+- `chat_webhook_url` — With `review_expressions_in_instagram`, the same combined card is sent to
+  `teams_webhook_url` (channel) AND this webhook (chat). Used by `menokin`.

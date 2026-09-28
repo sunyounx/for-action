@@ -103,6 +103,8 @@ def load_pipeline_brands():
       "oauth" 는 OAuth 강제, "service_account" 는 서비스 계정 강제.
     date_offset: (선택) 기본 1. --date/--yesterday/--today-only 미지정 시 KST 기준 N일 전 리뷰만 분석.
     expressions_to_chat: (선택) true 이면 인상적 표현만 서브 웹훅으로 별도 카드(notifier).
+    chat_webhook_url: (선택) review_expressions_in_instagram 통합 카드를 teams_webhook_url(채널방)에 더해
+      이 웹훅(채팅방)에도 같은 카드로 보낸다.
     """
     raw = os.getenv("PIPELINE_BRANDS_JSON", "").strip()
     if not raw:
@@ -138,6 +140,7 @@ def load_pipeline_brands():
         review_expressions_in_instagram = bool(item.get("review_expressions_in_instagram"))
         expressions_webhook_url = (item.get("expressions_webhook_url") or "").strip()
         disable_notify_card = bool(item.get("disable_notify_card"))
+        chat_webhook_url = (item.get("chat_webhook_url") or "").strip()
         out.append(
             _merge_brand_teams_from_env(
                 {
@@ -155,6 +158,7 @@ def load_pipeline_brands():
                     "review_expressions_in_instagram": review_expressions_in_instagram,
                     "expressions_webhook_url": expressions_webhook_url,
                     "disable_notify_card": disable_notify_card,
+                    "chat_webhook_url": chat_webhook_url,
                 }
             )
         )
