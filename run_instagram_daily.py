@@ -82,6 +82,7 @@ def run_instagram_daily_for_date(
     deep_link: str | None = None,
     brand_id: str | None = None,
     review_expressions: list | None = None,
+    chat_webhook_url: str | None = None,
 ) -> bool:
     """Instagram 일일 인사이트를 지정 날짜로 실행합니다.
 
@@ -96,6 +97,7 @@ def run_instagram_daily_for_date(
         title_override: Teams 카드 제목.
         deep_link: Teams 카드 '채널로 이동' 버튼 URL. None이면 전역 LABS_DEEP_LINK.
         brand_id: 주목 영상 선정 등 Gemini 프롬프트 브랜드 분기(PIPELINE id).
+        chat_webhook_url: 같은 카드를 추가로 보낼 채팅방 웹훅(통합 모드 브랜드). None이면 한 곳만.
 
     Returns:
         실제 Teams 전송을 시도했으면 True, 전송할 데이터가 없어 종료되면 False
@@ -142,10 +144,34 @@ def run_instagram_daily_for_date(
         return _run_insights_and_send(
             daily_df, targets, target_date, save_keywords,
             teams_webhook_url, title_override, deep_link, brand_id,
-            t_fetch, review_expressions,
+            t_fetch, review_expressions, chat_webhook_url,
         )
     finally:
         _cleanup_insta_media(targets)
+
+
+def _card_webhooks(teams_webhook_url, chat_webhook_url=None) -> list[str]:
+    """카드를 보낼 웹훅 목록: 채널방(teams_webhook_url, 없으면 전역) + 채팅방(chat_webhook_url). 중복 제거."""
+    hooks = []
+    for h in ((teams_webhook_url or "").strip() or TEAMS_WEBHOOK_URL, (chat_webhook_url or "").strip()):
+        if h and h not in hooks:
+            hooks.append(h)
+    return hooks
+
+
+def _send_card_to_all(posts_df, insights, hooks, title_override, deep_link) -> bool:
+    """같은 인스타 카드를 hooks 전부에 보낸다. 한 곳이라도 성공하면 True."""
+    if not hooks:
+        return bool(send_instagram_daily_insights(
+            posts_df, insights, webhook_url=None, title_override=title_override, deep_link=deep_link,
+        ))
+    sent_any = False
+    for hook in hooks:
+        ok = send_instagram_daily_insights(
+            posts_df, insights, webhook_url=hook, title_override=title_override, deep_link=deep_link,
+        )
+        sent_any = sent_any or bool(ok)
+    return sent_any
 
 
 def send_review_only_card(
@@ -153,6 +179,7 @@ def send_review_only_card(
     teams_webhook_url=None,
     title_override=None,
     deep_link: str | None = None,
+    chat_webhook_url: str | None = None,
 ) -> bool:
     """인스타 인사이트가 없을 때(0건/추출 실패) 리뷰 인상표현만으로 카드를 전송.
 
@@ -161,22 +188,22 @@ def send_review_only_card(
     review_expressions = review_expressions or []
     if not review_expressions:
         return False
-    hook = (teams_webhook_url or "").strip() or TEAMS_WEBHOOK_URL
-    ok = send_instagram_daily_insights(
+    hooks = _card_webhooks(teams_webhook_url, chat_webhook_url)
+    ok = _send_card_to_all(
         pd.DataFrame(),
         {"review_expressions": review_expressions},
-        webhook_url=hook or None,
-        title_override=title_override,
-        deep_link=deep_link,
+        hooks,
+        title_override,
+        deep_link,
     )
-    print("  Teams 전송 완료 (리뷰 단독)" if ok else "  Teams 전송 실패 (웹훅 URL 확인)")
+    print(f"  Teams 전송 완료 (리뷰 단독, {len(hooks)}곳)" if ok else "  Teams 전송 실패 (웹훅 URL 확인)")
     return bool(ok)
 
 
 def _run_insights_and_send(
     daily_df, targets, target_date, save_keywords,
     teams_webhook_url, title_override, deep_link, brand_id,
-    t_fetch, review_expressions=None,
+    t_fetch, review_expressions=None, chat_webhook_url=None,
 ) -> bool:
     review_expressions = review_expressions or []
     if daily_df.empty:
@@ -185,7 +212,8 @@ def _run_insights_and_send(
         if review_expressions:
             print("  당일 게시물 없음 → 리뷰 인상표현만 단독 전송 시도")
             return send_review_only_card(
-                review_expressions, teams_webhook_url, title_override, deep_link
+                review_expressions, teams_webhook_url, title_override, deep_link,
+                chat_webhook_url=chat_webhook_url,
             )
         print("  당일 게시물 없음. 종료.")
         return False
@@ -204,7 +232,8 @@ def _run_insights_and_send(
         if review_expressions:
             print("  → 리뷰 인상표현만 단독 전송 시도")
             return send_review_only_card(
-                review_expressions, teams_webhook_url, title_override, deep_link
+                review_expressions, teams_webhook_url, title_override, deep_link,
+                chat_webhook_url=chat_webhook_url,
             )
         raise
     t_insights = time.perf_counter() - t0
@@ -326,14 +355,10 @@ def _run_insights_and_send(
         return False
 
     t0 = time.perf_counter()
-    hook = (teams_webhook_url or "").strip() or TEAMS_WEBHOOK_URL
-    ok = send_instagram_daily_insights(
-        selected,
-        insights,
-        webhook_url=hook or None,
-        title_override=title_override,
-        deep_link=deep_link,
-    )
+    hooks = _card_webhooks(teams_webhook_url, chat_webhook_url)
+    ok = _send_card_to_all(selected, insights, hooks, title_override, deep_link)
+    if len(hooks) > 1:
+        print(f"  [Teams] 같은 카드를 {len(hooks)}곳(채널방+채팅방)으로 전송")
     t_send = time.perf_counter() - t0
     print(f"  [소요] send_instagram_daily_insights: {t_send:.1f}초")
 
