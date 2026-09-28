@@ -18,7 +18,11 @@ logger = logging.getLogger("pipeline")
 app = Flask(__name__)
 
 # 계산 파이프라인의 실제 경과시간 제한. stdout 출력 유무와 무관하게 적용.
-PIPELINE_TIMEOUT_SEC = 6 * 3600
+PIPELINE_TIMEOUT_SEC = int(os.environ.get("PIPELINE_TIMEOUT_SEC", str(6 * 3600)))
+# 01시 계산(defer)은 11시 전송 전에 끝나야 의미가 있으므로, 고정 6h(07시 강제종료) 대신
+# 이 시각까지 실행을 허용한다. 07시~11시 사이의 유휴 4시간 때문에 뒤 브랜드가 통째로 잘리던 문제 방지.
+DEFER_DEADLINE_KST = (10, 45)
+SEND_HOUR_KST = 11
 
 last_run = {"reviews": None, "instagram": None, "status": "idle", "error": None,
             "started_at": None, "last_progress_at": None}
@@ -28,6 +32,14 @@ _scheduler_started = False
 
 def _now_kst():
     return datetime.now(KST)
+
+
+def _defer_timeout_sec():
+    """defer 계산의 제한시간 = 지금부터 오늘 10:45 KST까지. 늦게 시작한 경우에도 최소 PIPELINE_TIMEOUT_SEC는 보장."""
+    now = _now_kst()
+    deadline = now.replace(hour=DEFER_DEADLINE_KST[0], minute=DEFER_DEADLINE_KST[1], second=0, microsecond=0)
+    remaining = int((deadline - now).total_seconds())
+    return max(PIPELINE_TIMEOUT_SEC, remaining, 3600)
 
 
 def _daily_job(no_chat=False, defer=False):
@@ -64,15 +76,16 @@ def _daily_job(no_chat=False, defer=False):
                 with _lock:
                     last_run["last_progress_at"] = _now_kst().isoformat()
 
+            timeout = _defer_timeout_sec() if defer else PIPELINE_TIMEOUT_SEC
             try:
                 returncode = run_logged_process(
-                    cmd, env=env, timeout=PIPELINE_TIMEOUT_SEC, on_line=log_line,
+                    cmd, env=env, timeout=timeout, on_line=log_line,
                     on_heartbeat=lambda elapsed: logger.info(
                         "[pipeline watchdog] 실행 중: %s초 경과", elapsed),
                 )
             except subprocess.TimeoutExpired:
                 raise RuntimeError(
-                    f"main.py 시간 초과({PIPELINE_TIMEOUT_SEC}s) — 프로세스를 강제 종료했습니다."
+                    f"main.py 시간 초과({timeout}s) — 프로세스를 강제 종료했습니다."
                 )
 
             if returncode != 0:
@@ -91,6 +104,12 @@ def _daily_job(no_chat=False, defer=False):
             with _lock:
                 last_run["status"] = "error"
                 last_run["error"] = str(e)
+        finally:
+            # 계산이 11시 전송 이후에 끝났으면(지연·재시작 후 재계산) 큐에 남은 카드를 바로 보낸다.
+            # 그렇지 않으면 11시 flush가 이미 지나 다음날까지 발송되지 않는다.
+            if defer and _now_kst().hour >= SEND_HOUR_KST:
+                logger.info("[지연 전송] 계산이 11시 이후 종료 → 큐 즉시 전송")
+                _send_job()
 
     t = threading.Thread(target=_run, daemon=True)
     t.start()
@@ -105,6 +124,44 @@ def _send_job():
         logger.info(f"[11시 전송] Teams 큐 일괄 전송 완료: {n}건")
     except Exception as e:
         logger.error(f"[11시 전송] 실패: {e}")
+
+
+def _pending_counts():
+    """(대기 중 전체 건수, 오늘(KST) 적재된 건수). created_at은 서버 로컬 naive 시각으로 저장된다."""
+    from src import db
+    since_midnight = _now_kst() - _now_kst().replace(hour=0, minute=0, second=0, microsecond=0)
+    today_start_local = (datetime.now() - since_midnight).isoformat()
+    _cols, rows = db.execute(
+        "SELECT COUNT(*) FILTER (WHERE status IN ('pending','sending')), "
+        "COUNT(*) FILTER (WHERE created_at >= %s) FROM pending_teams",
+        (today_start_local,),
+        fetch=True,
+    )
+    return int(rows[0][0] or 0), int(rows[0][1] or 0)
+
+
+def _boot_catchup():
+    """워커 재시작으로 인메모리 스케줄(01시 계산/11시 전송)을 놓친 경우 복구.
+
+    - 11시 이후 기동 + 큐에 미발송 건 존재 → 즉시 전송(11시 flush 누락분)
+    - 01:00~10:00 기동 + 오늘 적재 0건 → 계산 재실행(01시 계산이 재시작으로 죽은 경우)
+    """
+    if os.environ.get("CATCHUP_ON_BOOT", "1") == "0" or not os.getenv("DATABASE_URL"):
+        return
+    try:
+        pending, today = _pending_counts()
+    except Exception as e:
+        logger.warning(f"[기동 복구] 큐 조회 실패(건너뜀): {e}")
+        return
+    hour = _now_kst().hour
+    if hour >= SEND_HOUR_KST and pending:
+        logger.info(f"[기동 복구] 11시 이후 기동, 미발송 {pending}건 → 즉시 전송")
+        _send_job()
+    elif 1 <= hour < 10 and today == 0:
+        logger.info("[기동 복구] 오늘 계산 결과 없음(01시 계산 유실 추정) → 계산 재실행")
+        _daily_job(defer=True)
+    else:
+        logger.info(f"[기동 복구] 조치 없음 (KST {hour}시, 미발송 {pending}건, 오늘 적재 {today}건)")
 
 
 def _refresh_token_job():
@@ -184,6 +241,7 @@ def _ensure_scheduler():
     scheduler.add_job(_db_keepalive_job, "interval", minutes=30, id="db_keepalive")
     scheduler.start()
     logger.info("스케줄러: 01:00 계산(전송보류) / 11:00 일괄전송 / 00:50 토큰갱신 / 30분 DB keepalive 설정 완료")
+    threading.Thread(target=_boot_catchup, daemon=True).start()
 
 
 @app.route("/")

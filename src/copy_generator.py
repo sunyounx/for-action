@@ -1,4 +1,5 @@
 import json
+import os
 import time
 
 import google.generativeai as genai
@@ -22,9 +23,14 @@ PERSONAS = {
 def _call_gemini(prompt, label="Gemini", generation_config=None, use_model=None):
     """Gemini API를 호출하고, 일시적 Rate Limit 시에만 재시도합니다."""
     target_model = use_model or model
+    # 타임아웃이 없으면 응답 없는 호출 하나가 01시 계산 전체를 멈춰 세워 이후 브랜드가 적재되지 않는다.
+    request_timeout = max(1.0, float(os.getenv("GEMINI_REQUEST_TIMEOUT_SEC", "90")))
     for attempt in range(3):
         try:
-            response = target_model.generate_content(prompt, generation_config=generation_config)
+            response = target_model.generate_content(
+                prompt, generation_config=generation_config,
+                request_options={"timeout": request_timeout},
+            )
             return response.text.strip()
         except Exception as e:
             err_str = str(e)

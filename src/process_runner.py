@@ -6,6 +6,11 @@ import subprocess
 import time
 
 
+# 직계 자식이 끝난 뒤 손자 프로세스(ffmpeg 등)가 stdout을 쥐고 있어도 이 시간만 기다리고 반환한다.
+# (EOF를 무한정 기다리면 main.py가 끝났는데도 전체 타임아웃까지 '실행 중'으로 남는다.)
+EXIT_DRAIN_GRACE_SEC = 5
+
+
 def run_logged_process(cmd, *, env, timeout, on_line, on_heartbeat=None):
     proc = subprocess.Popen(
         cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -14,6 +19,7 @@ def run_logged_process(cmd, *, env, timeout, on_line, on_heartbeat=None):
     started = time.monotonic()
     next_heartbeat = started + 60
     pending = b""
+    exited_at = None
     try:
         with selectors.DefaultSelector() as selector:
             selector.register(proc.stdout, selectors.EVENT_READ)
@@ -37,10 +43,13 @@ def run_logged_process(cmd, *, env, timeout, on_line, on_heartbeat=None):
                     if len(pending) >= 16384:
                         on_line(pending.decode("utf-8", errors="replace"))
                         pending = b""
-                if proc.poll() is not None and not selector.get_map():
-                    if pending:
-                        on_line(pending.decode("utf-8", errors="replace"))
-                    return proc.returncode
+                if proc.poll() is not None:
+                    if exited_at is None:
+                        exited_at = time.monotonic()
+                    if not selector.get_map() or time.monotonic() - exited_at >= EXIT_DRAIN_GRACE_SEC:
+                        if pending:
+                            on_line(pending.decode("utf-8", errors="replace"))
+                        return proc.returncode
     finally:
         # Also reap descendants holding stdout open after the direct child exits.
         try:
