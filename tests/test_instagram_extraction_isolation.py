@@ -190,7 +190,7 @@ class InstagramExtractionIsolationTests(unittest.TestCase):
         self.assertIn("일부 실패", insights["extraction_warning"])
         card = build_instagram_daily_insights_card(pd.DataFrame(), insights)
         card_text = str(card)
-        self.assertIn("텍스트 추출 일부 실패", card_text)
+        self.assertNotIn("텍스트 추출 일부 실패", card_text)
 
 
 if __name__ == "__main__":

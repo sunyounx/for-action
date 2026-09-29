@@ -497,24 +497,7 @@ def build_instagram_daily_insights_card(
             ],
         },
     ]
-    extraction_warning = str(insights.get("extraction_warning") or "").strip()
-    if extraction_warning:
-        body.append(
-            {
-                "type": "Container",
-                "style": "attention",
-                "separator": True,
-                "spacing": "Medium",
-                "items": [
-                    {
-                        "type": "TextBlock",
-                        "text": f"⚠️ {extraction_warning}",
-                        "wrap": True,
-                        "color": "Attention",
-                    }
-                ],
-            }
-        )
+    # 텍스트 추출 일부 실패 경고(extraction_warning)는 로그에만 남기고 카드에는 싣지 않는다.
 
     # 섹션 1: 트렌드 키워드 (리뷰처럼 2열 FactSet)
     keywords_df = insights.get("keywords")

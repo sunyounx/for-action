@@ -349,7 +349,6 @@ def _run_insights_and_send(
         not has_keywords
         and selected.empty
         and not review_expressions
-        and not insights.get("extraction_warning")
     ):
         print("  Teams 전송할 내용 없음.")
         return False
