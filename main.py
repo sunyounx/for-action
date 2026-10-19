@@ -130,10 +130,13 @@ def _unique_hooks(*urls) -> list[str]:
 
 
 def _brand_chat_hook(args, brand: dict | None) -> str:
-    """브랜드 채팅방 웹훅. 채널방에 보내는 모든 카드를 여기에도 보낸다. --no-chat이면 빈 값."""
+    """브랜드 채팅방 웹훅. 채널방에 보내는 모든 카드를 여기에도 보낸다. --no-chat이면 빈 값.
+
+    chat_webhook_url이 없으면 기존 표현 카드 방(expressions_webhook_url)을 채팅방으로 쓴다.
+    """
     if not brand or getattr(args, "no_chat", False):
         return ""
-    return (brand.get("chat_webhook_url") or "").strip()
+    return (brand.get("chat_webhook_url") or brand.get("expressions_webhook_url") or "").strip()
 
 
 def _brand_deep_link(brand: dict | None) -> str | None:

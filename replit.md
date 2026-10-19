@@ -87,4 +87,5 @@ python main.py --date 2026-03-14
   Requires `google_sheets_url`/`google_sheets_worksheet`. Used by `houseofb`.
 - `chat_webhook_url` — Every card sent to `teams_webhook_url` (channel) — review report, Instagram
   card, combined card, and the `expressions_to_chat` card — is also sent to this webhook (chat).
-  Skipped with `--no-chat`. Used by `labs` (chat = creative room) and `menokin`.
+  Falls back to `expressions_webhook_url` when unset. Skipped with `--no-chat`. `menokin` sets it;
+  `labs` uses its `expressions_webhook_url` (creative room).

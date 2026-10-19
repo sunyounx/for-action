@@ -104,7 +104,8 @@ def load_pipeline_brands():
     date_offset: (선택) 기본 1. --date/--yesterday/--today-only 미지정 시 KST 기준 N일 전 리뷰만 분석.
     expressions_to_chat: (선택) true 이면 인상적 표현만 서브 웹훅으로 별도 카드(notifier).
     chat_webhook_url: (선택) teams_webhook_url(채널방)에 보내는 모든 카드(리뷰 리포트·인스타·통합 카드,
-      expressions_to_chat 표현 카드)를 이 웹훅(채팅방)에도 보낸다. --no-chat 실행 시 생략.
+      expressions_to_chat 표현 카드)를 이 웹훅(채팅방)에도 보낸다. 없으면 expressions_webhook_url을
+      채팅방으로 쓴다. --no-chat 실행 시 생략.
     """
     raw = os.getenv("PIPELINE_BRANDS_JSON", "").strip()
     if not raw:
