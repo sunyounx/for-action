@@ -75,6 +75,10 @@ class NormalBrandHookTests(unittest.TestCase):
     def test_no_chat_flag_drops_chat_hook(self):
         self.assertEqual(self.main._brand_chat_hook(self.args(no_chat=True), {"chat_webhook_url": CHAT}), "")
 
+    def test_expressions_webhook_is_chat_fallback(self):
+        brand = {"teams_webhook_url": CHANNEL, "expressions_webhook_url": CHAT}
+        self.assertEqual(self.main._brand_chat_hook(self.args(), brand), CHAT)
+
     def test_brand_without_chat_hook(self):
         self.assertEqual(self.main._brand_chat_hook(self.args(), {"teams_webhook_url": CHANNEL}), "")
 
