@@ -54,5 +54,30 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual((brand["teams_webhook_url"], brand["chat_webhook_url"]), (CHANNEL, CHAT))
 
 
+class NormalBrandHookTests(unittest.TestCase):
+    """일반 모드 브랜드(labs): 채널방에 가는 모든 카드를 chat_webhook_url에도 보낸다."""
+
+    @classmethod
+    def setUpClass(cls):
+        with patch.dict(os.environ, {"START_SCHEDULER": "0"}):
+            import main
+        cls.main = main
+
+    def args(self, no_chat=False):
+        return type("Args", (), {"no_chat": no_chat})()
+
+    def test_unique_hooks_keeps_order_and_drops_blanks(self):
+        self.assertEqual(self.main._unique_hooks(CHANNEL, "", CHAT, CHANNEL, None), [CHANNEL, CHAT])
+
+    def test_chat_hook_from_brand(self):
+        self.assertEqual(self.main._brand_chat_hook(self.args(), {"chat_webhook_url": CHAT}), CHAT)
+
+    def test_no_chat_flag_drops_chat_hook(self):
+        self.assertEqual(self.main._brand_chat_hook(self.args(no_chat=True), {"chat_webhook_url": CHAT}), "")
+
+    def test_brand_without_chat_hook(self):
+        self.assertEqual(self.main._brand_chat_hook(self.args(), {"teams_webhook_url": CHANNEL}), "")
+
+
 if __name__ == "__main__":
     unittest.main()
