@@ -119,6 +119,23 @@ def _bootstrap_embeddings(full_df, today_df=None):
     embedding_store.bootstrap(phrases)
 
 
+def _unique_hooks(*urls) -> list[str]:
+    """빈 값과 중복을 뺀 웹훅 목록(순서 유지)."""
+    out = []
+    for u in urls:
+        u = (u or "").strip()
+        if u and u not in out:
+            out.append(u)
+    return out
+
+
+def _brand_chat_hook(args, brand: dict | None) -> str:
+    """브랜드 채팅방 웹훅. 채널방에 보내는 모든 카드를 여기에도 보낸다. --no-chat이면 빈 값."""
+    if not brand or getattr(args, "no_chat", False):
+        return ""
+    return (brand.get("chat_webhook_url") or "").strip()
+
+
 def _brand_deep_link(brand: dict | None) -> str | None:
     """브랜드 JSON의 deep_link 우선, 없으면 전역 LABS_DEEP_LINK."""
     if brand:
@@ -221,7 +238,7 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
             deep_link=_brand_deep_link(brand),
             brand_id=(brand["id"] if brand else None),
             review_expressions=review_expressions if merge_review_exprs else None,
-            chat_webhook_url=((brand.get("chat_webhook_url") or "").strip() or None) if merge_review_exprs else None,
+            chat_webhook_url=_brand_chat_hook(args, brand) or None,
         )
     except TeamsQueueError:
         # defer 큐 적재 실패는 치명적 → swallow하지 않고 브랜드 루프의 버그방 에러 알림으로 승격
@@ -238,7 +255,7 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
                     (brand.get("teams_webhook_url") or "").strip() or None,
                     f"📱 {brand['name']} 인스타그램 일일 인사이트",
                     _brand_deep_link(brand),
-                    chat_webhook_url=(brand.get("chat_webhook_url") or "").strip() or None,
+                    chat_webhook_url=_brand_chat_hook(args, brand) or None,
                 )
             except Exception as e2:
                 print(f"  [리뷰 단독] 전송 실패: {str(e2).split(chr(10))[0][:160]}")
@@ -448,12 +465,17 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
 
     print()
     t0 = time.perf_counter()
-    sent = send_to_teams(
-        results,
-        copies,
-        webhook_url=teams_link or None,
-        brand_label=brand_label,
-    )
+    # 리뷰 리포트: 채널방(teams_webhook_url) + 채팅방(chat_webhook_url) 모두
+    report_hooks = _unique_hooks(teams_link, _brand_chat_hook(args, brand)) or [None]
+    sent = False
+    for hook in report_hooks:
+        ok = send_to_teams(
+            results,
+            copies,
+            webhook_url=hook,
+            brand_label=brand_label,
+        )
+        sent = sent or bool(ok)
     print(f"  ⏱ Phase 5 (Teams): {time.perf_counter() - t0:.1f}초")
 
     if use_date_filter:
@@ -501,12 +523,16 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
         print("  [CHAT] --no-chat 플래그 → 채팅방 전송 건너뜀")
     else:
         if split_expr and expr_wh:
-            send_expressions_to_chat(
-                results,
-                webhook_url=expr_wh,
-                brand_label=brand_label,
-                deep_link=None if expr_dedicated else deep_link,
-            )
+            # chat_webhook_url이 있으면 표현 카드도 채널방·채팅방(+전용 방)에 모두 보낸다.
+            chat_hook = _brand_chat_hook(args, brand)
+            expr_hooks = _unique_hooks(teams_link, chat_hook, expr_wh) if chat_hook else [expr_wh]
+            for hook in expr_hooks:
+                send_expressions_to_chat(
+                    results,
+                    webhook_url=hook,
+                    brand_label=brand_label,
+                    deep_link=None if expr_dedicated else deep_link,
+                )
         if disable_notify_card:
             print(f"  [{blabel}] disable_notify_card=true → 딥링크 알림 카드 건너뜀")
         elif sent:
