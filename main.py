@@ -16,7 +16,7 @@ if not isinstance(sys.stdout, io.TextIOWrapper) or sys.stdout.encoding != "utf-8
 from src.data_loader import load_data, filter_by_date, summarize
 from src.preprocessor import preprocess
 from src.analyzer import run_analysis, extract_review_phrases, daily_unusual_keywords
-from src.copy_generator import generate_copies, extract_special_expressions
+from src.copy_generator import extract_special_expressions
 from src.config import (
     GOOGLE_SHEETS_WORKSHEET,
     LABS_DEEP_LINK,
@@ -83,7 +83,7 @@ def parse_args():
     )
     parser.add_argument(
         "--no-copy", action="store_true",
-        help="AI 카피 생성 단계를 건너뜀",
+        help="AI 인상적 표현 추출(Gemini) 단계를 건너뜀",
     )
     parser.add_argument(
         "--init-embeddings", action="store_true",
@@ -446,7 +446,6 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
 
     results["novel_expressions"] = novel_expressions
 
-    copies = {}
     if not args.no_copy:
         print()
         print("=" * 50)
@@ -461,11 +460,6 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
             if item["reason"]:
                 print(f"       -> {item['reason']}")
 
-        print()
-        t0 = time.perf_counter()
-        copies = generate_copies(results, brand_id=brand_id)
-        print(f"\n  ⏱ Phase 4 (AI 카피): {time.perf_counter() - t0:.1f}초")
-
     print()
     t0 = time.perf_counter()
     # 리뷰 리포트: 채널방(teams_webhook_url) + 채팅방(chat_webhook_url) 모두
@@ -474,7 +468,6 @@ def _run_brand_iteration(args, insta_date_arg, brand: dict | None) -> bool:
     for hook in report_hooks:
         ok = send_to_teams(
             results,
-            copies,
             webhook_url=hook,
             brand_label=brand_label,
         )
