@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import time
 from datetime import datetime, timedelta
 
@@ -285,7 +286,8 @@ def _build_message(
                 "size": "Small",
             })
             for i, line in enumerate(lines, 1):
-                clean = line.lstrip("0123456789.) ")
+                # lstrip은 문자 단위라 "2. 3,200만"의 3까지 지운다 → 번호 패턴만 제거
+                clean = re.sub(r"^\d+[.)]\s*", "", line)
                 copy_items.append({
                     "type": "TextBlock",
                     "text": f"{i}. {clean}",
