@@ -1,6 +1,5 @@
 import json
 import os
-import re
 import time
 from datetime import datetime, timedelta
 
@@ -174,7 +173,6 @@ def _section(title, items, icon="▪"):
 
 def _build_message(
     analysis_results,
-    copies=None,
     brand_label: str | None = None,
     deep_link: str | None = None,
     exclude_expressions: bool = False,  # deprecated, kept for backward compat
@@ -269,33 +267,6 @@ def _build_message(
             for item in top5
         ]
         body.append(_section("🔍  의미적 신규 표현", items))
-
-    # AI 카피 (핵심 2개 페르소나)
-    TEAMS_PERSONAS = {"광고 카피라이터", "숏폼 영상 후킹"}
-    if copies:
-        copy_items = []
-        for persona, text in copies.items():
-            if persona not in TEAMS_PERSONAS or "[오류]" in text:
-                continue
-            lines = [l.strip() for l in text.split("\n") if l.strip()][:3]
-            copy_items.append({
-                "type": "TextBlock",
-                "text": f"**{persona}**",
-                "weight": "Bolder",
-                "spacing": "Medium",
-                "size": "Small",
-            })
-            for i, line in enumerate(lines, 1):
-                # lstrip은 문자 단위라 "2. 3,200만"의 3까지 지운다 → 번호 패턴만 제거
-                clean = re.sub(r"^\d+[.)]\s*", "", line)
-                copy_items.append({
-                    "type": "TextBlock",
-                    "text": f"{i}. {clean}",
-                    "wrap": True,
-                    "spacing": "Small",
-                })
-        if copy_items:
-            body.append(_section("✍️  AI 생성 카피", copy_items))
 
     inner = {
         "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
@@ -721,7 +692,6 @@ def send_simple_notify(
 
 def send_to_teams(
     analysis_results,
-    copies=None,
     webhook_url: str | None = None,
     brand_label: str | None = None,
     deep_link: str | None = None,
@@ -741,7 +711,6 @@ def send_to_teams(
 
     card = _build_message(
         analysis_results,
-        copies,
         brand_label=brand_label,
     )
 

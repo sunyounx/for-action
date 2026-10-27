@@ -77,7 +77,6 @@ copy-keyword-automation/
 | Phase 3.5a: 일간 특이 키워드 | daily_unusual_keywords | 역사 IDF 대비 → 오늘의 트렌드 키워드 |
 | Phase 3.5b: 의미적 신규 표현 | today_reviews → embedding_store.find_novel | ko-sroberta 벡터 비교 |
 | Phase 3.5c: AI 인상적 표현 | extract_special_expressions | Gemini |
-| Phase 4: AI 카피 | generate_copies | 4개 페르소나 |
 | Phase 5: Teams | send_to_teams | Adaptive Card 전송 |
 
 *흐름:* 1 → 1.5 → 2 → 3 → 3.5a(historical_df 사용) / 3.5b(리뷰 전체) / 3.5c → 4 → 5
@@ -298,7 +297,6 @@ base64 -w 0 credentials/service_account.json
 | 오늘의 트렌드 키워드 | daily_unusual_keywords (상위 10개) |
 | 오늘의 인상적인 표현 | extract_special_expressions (최대 10개) |
 | 의미적 신규 표현 | embedding_store.find_novel (최대 10개) |
-| AI 생성 카피 | 광고 카피라이터, 숏폼 영상 후킹 (각 3줄) |
 
 ### Instagram 일일 인사이트 (run_instagram_daily.py)
 
