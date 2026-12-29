@@ -274,6 +274,7 @@ python run_instagram_daily.py --date yesterday --save-keywords
 | `GOOGLE_CREDENTIALS_JSON` | service_account.json base64 |
 | `GEMINI_API_KEY` | Gemini API 키 |
 | `TEAMS_WEBHOOK_URL` | Teams Webhook URL |
+| `SLACK_BOT_TOKEN` | Slack 봇 토큰. 브랜드 `teams_webhook_url`을 `slack:<채널 ID>`로 적으면 그 채널의 글 하나에 날마다 댓글로 보낸다. 비공개 채널은 봇을 초대해야 한다 |
 | `INSTAGRAM_ACCESS_TOKEN` | Long-lived User Access Token |
 | `INSTAGRAM_USER_ID` | Instagram Business Account ID |
 | `INSTAGRAM_TARGETS` | 대상 username (쉼표 구분) |

@@ -76,6 +76,8 @@ python main.py --date 2026-03-14
 - `GOOGLE_SHEETS_URL` — Google Sheets URL for review data
 - `GOOGLE_CREDENTIALS_PATH` — Path to service account JSON (default: `credentials/service_account.json`)
 - `TEAMS_WEBHOOK_URL` — Microsoft Teams incoming webhook URL
+- `SLACK_BOT_TOKEN` — Slack bot token (Secret). Needed when a brand's `teams_webhook_url` is `slack:<channel id>`:
+  cards go as replies under one permanent parent post, plus one short reply per day broadcast to the channel (delete the `slack_threads` row to start a new one). Invite the bot to private channels. `labs` uses this.
 - `INSTAGRAM_ACCESS_TOKEN`, `INSTAGRAM_USER_ID` — Instagram Graph API credentials
 - `PIPELINE_BRANDS_JSON` — Multi-brand configuration (JSON array)
 
@@ -87,5 +89,4 @@ python main.py --date 2026-03-14
   Requires `google_sheets_url`/`google_sheets_worksheet`. Used by `houseofb`.
 - `chat_webhook_url` — Every card sent to `teams_webhook_url` (channel) — review report, Instagram
   card, combined card, and the `expressions_to_chat` card — is also sent to this webhook (chat).
-  Falls back to `expressions_webhook_url` when unset. Skipped with `--no-chat`. `menokin` sets it;
-  `labs` uses its `expressions_webhook_url` (creative room).
+  Falls back to `expressions_webhook_url` when unset. Skipped with `--no-chat`. `menokin` sets it.

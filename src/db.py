@@ -234,6 +234,12 @@ def init_tables():
     ALTER TABLE pending_teams ADD COLUMN IF NOT EXISTS claimed_at TEXT;
     CREATE INDEX IF NOT EXISTS idx_pending_teams_status ON pending_teams(status, id);
 
+    CREATE TABLE IF NOT EXISTS slack_threads (
+        channel TEXT PRIMARY KEY,
+        ts TEXT NOT NULL,
+        day TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS app_secrets (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL,

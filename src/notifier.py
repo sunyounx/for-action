@@ -1,7 +1,10 @@
 import json
 import os
+import re
 import time
+from collections import Counter
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import requests
@@ -40,6 +43,133 @@ def _defer_enabled() -> bool:
     return (os.getenv("TEAMS_DEFER", "") or "").strip().lower() in ("1", "true", "yes", "on")
 
 
+SLACK_PREFIX = "slack:"
+FLUSH_MAX_TRIES = 3
+SLACK_SKIP_SECTIONS = ("핵심 키워드", "의미적 신규 표현")
+SLACK_MAX_TEXTS = 5
+SLACK_MAX_KEYWORDS = 10
+
+
+def _slack_api(channel: str, text: str, thread_ts: str | None = None,
+               blocks: list | None = None, broadcast: bool = False) -> str:
+    """메시지를 올리고 ts를 돌려준다. Slack은 실패해도 HTTP 200 + ok:false로 답한다."""
+    body = {"channel": channel, "text": text, "unfurl_links": False, "unfurl_media": False}
+    if thread_ts:
+        body["thread_ts"] = thread_ts
+    if blocks:
+        body["blocks"] = blocks
+    if broadcast:
+        body["reply_broadcast"] = True
+    r = requests.post(
+        "https://slack.com/api/chat.postMessage",
+        json=body,
+        headers={"Authorization": f"Bearer {os.getenv('SLACK_BOT_TOKEN', '').strip()}"},
+        timeout=30,
+    )
+    res = r.json()
+    if not res.get("ok"):
+        raise RuntimeError(f"Slack {res.get('error')}")
+    return res["ts"]
+
+
+def _slack_esc(s) -> str:
+    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _slack_section(el: dict) -> tuple[str, list[str], list[tuple[str, str]]]:
+    """카드 구획 하나 → (제목, 키워드, [(표현, 설명)])."""
+    title, keywords, texts = "", [], []
+    items = list(el.get("items", [el]))
+    while items:
+        it = items.pop(0)
+        if it["type"] == "ColumnSet":
+            items = [c for col in it["columns"] for c in col["items"]] + items
+        elif it["type"] == "FactSet":
+            keywords += [str(f["title"]) for f in it["facts"]]
+        elif it["type"] == "TextBlock":
+            text = str(it.get("text", ""))
+            if it.get("weight") == "Bolder" and not title:
+                title = " ".join(text.split())
+            elif it.get("isSubtle") and texts:
+                texts[-1] = (texts[-1][0], text)
+            else:
+                texts.append((re.sub(r"^(💎|🆕)\s*", "", text), ""))
+    return title, keywords, texts
+
+
+def _slack_blocks(card: dict, day: str) -> tuple[str, list[dict]]:
+    """Adaptive Card(message) → (알림용 제목, Block Kit 블록).
+
+    Slack 에는 표현 SLACK_MAX_TEXTS개와 키워드 한 줄만 싣는다. section 블록은 길면 '자세히 표시'로
+    접혀서 rich_text 를 쓴다.
+    """
+    def span(text: str, bold: bool = False) -> dict:
+        return {"type": "text", "text": text, **({"style": {"bold": True}} if bold else {})}
+
+    def line(*spans: dict) -> dict:
+        return {"type": "rich_text_section", "elements": list(spans)}
+
+    head, *rest = card["attachments"][0]["content"]["body"]
+    title = " ".join(str(head.get("items", [head])[0].get("text", "")).split())
+    if "인스타그램" in title:
+        title = f"📱 {day} 인스타그램"
+    elif "키워드 & 카피 인사이트" in title:
+        title = f"📊 {day} 리뷰"
+    expressions, keyword_lines = [], []
+    for name, keywords, texts in map(_slack_section, rest):
+        if any(skip in name for skip in SLACK_SKIP_SECTIONS):
+            continue
+        if texts:
+            expressions.append({"type": "rich_text", "elements": [
+                line(span(name, True)),
+                {"type": "rich_text_list", "style": "bullet", "elements": [
+                    line(span(t, True), span(f"\n{why}")) if why else line(span(t))
+                    for t, why in texts[:SLACK_MAX_TEXTS] if t]},
+            ]})
+        if keywords:
+            keyword_lines.append({"type": "rich_text", "elements": [
+                line(span(name, True), span("\n" + " · ".join(keywords[:SLACK_MAX_KEYWORDS])))]})
+    header = {"type": "header", "text": {"type": "plain_text", "text": title[:150]}}
+    return title, [header, *expressions, *keyword_lines]
+
+
+def _slack_thread(channel: str, day: str) -> str:
+    """이 채널의 부모 글 ts. 부모 글은 한 번만 올리고 날마다 댓글을 쌓는다.
+
+    댓글이 달려도 부모 글은 아래로 내려오지 않아, 그날 첫 전송 때 짧은 알림 댓글을 채널에도 띄운다.
+    """
+    from src import db
+
+    _cols, rows = db.execute("SELECT ts, day FROM slack_threads WHERE channel = %s", (channel,), fetch=True)
+    if not rows:
+        ts = _slack_api(channel, "📊 *리뷰·인스타 인사이트*\n매일 11시에 댓글로 올라옵니다.")
+        db.execute("INSERT INTO slack_threads (channel, ts, day) VALUES (%s, %s, %s)", (channel, ts, day))
+        return ts
+    ts, last_day = rows[0]
+    if last_day != day:
+        _slack_api(channel, f"📊 *{day} 리뷰·인스타 인사이트*\n댓글로 올라왔습니다.", thread_ts=ts, broadcast=True)
+        db.execute("UPDATE slack_threads SET day = %s WHERE channel = %s", (day, channel))
+    return ts
+
+
+def _deliver(url: str, payload: dict) -> bool:
+    """url이 'slack:<채널 ID>'면 그 채널의 부모 글에 댓글로, 아니면 Teams 웹훅으로 보낸다."""
+    if url.startswith(SLACK_PREFIX):
+        channel = url[len(SLACK_PREFIX):]
+        now = datetime.now(ZoneInfo("Asia/Seoul"))
+        day = f"{now.month}/{now.day}"
+        title, blocks = _slack_blocks(payload, day)
+        _slack_api(channel, _slack_esc(title), thread_ts=_slack_thread(channel, day), blocks=blocks)
+        return True
+    r = requests.post(
+        url, data=json.dumps(payload), headers={"Content-Type": "application/json"}, timeout=30
+    )
+    if r.status_code not in (200, 202):
+        print(f"  [전송] HTTP {r.status_code}")
+        return False
+    return True
+
+
 def _post_or_defer(url: str, payload: dict, label: str = "teams") -> bool:
     """defer 모드면 payload를 DB 큐에 적재(나중에 flush_pending_teams로 전송), 아니면 즉시 POST.
 
@@ -64,10 +194,7 @@ def _post_or_defer(url: str, payload: dict, label: str = "teams") -> bool:
             print(f"  [Teams 지연] '{label}' 큐 적재 실패 → 예외 승격(즉시 전송 안 함): {e}")
             raise TeamsQueueError(f"Teams 큐 적재 실패 (label={label}): {e}") from e
     try:
-        r = requests.post(
-            url, data=json.dumps(payload), headers={"Content-Type": "application/json"}, timeout=30
-        )
-        return r.status_code in (200, 202)
+        return _deliver(url, payload)
     except Exception as e:
         print(f"  [Teams] 전송 예외: {e}")
         return False
@@ -82,7 +209,7 @@ def flush_pending_teams(reclaim_stale_minutes: int = 10) -> int:
     (status='pending' → 'sending')한 뒤 전송한다. flush가 동시에 두 번 돌아도(다중 worker·재시작
     중복 스케줄러·수동 flush 겹침) 같은 행을 두 소비자가 잡지 못하므로 같은 카드가 중복 발송되지 않는다.
     - 전송 성공: 행 삭제
-    - 전송 실패: status='pending'으로 되돌려 다음 flush에서 재시도
+    - 전송 실패: status='pending'으로 되돌려 재시도. 한 flush에서 FLUSH_MAX_TRIES번까지, 이후는 다음 flush
     - 전송 도중 프로세스가 죽어 'sending'으로 남은 행: reclaim_stale_minutes 경과 시 다시 'pending' 복구
     """
     if _teams_send_disabled():
@@ -97,35 +224,33 @@ def flush_pending_teams(reclaim_stale_minutes: int = 10) -> int:
     )
 
     sent = 0
+    # 계속 실패하는 행(예: Slack 채널에 봇이 없음)을 끝없이 다시 잡으면 뒤의 카드가 못 나간다.
+    fails: Counter = Counter()
     while True:
         # 한 행을 원자적으로 선점: 다른 flush가 같은 행을 잡지 못하도록 SKIP LOCKED
         _cols, rows = db.execute(
             "UPDATE pending_teams SET status='sending', claimed_at=%s "
             "WHERE id = ("
-            "  SELECT id FROM pending_teams WHERE status='pending' "
+            "  SELECT id FROM pending_teams WHERE status='pending' AND id <> ALL(%s) "
             "  ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED"
             ") RETURNING id, webhook_url, payload, label",
-            (datetime.now().isoformat(),),
+            (datetime.now().isoformat(), [i for i, n in fails.items() if n >= FLUSH_MAX_TRIES]),
             fetch=True,
         )
         if not rows:
             break
         rid, url, payload_str, label = rows[0]
         try:
-            r = requests.post(
-                url,
-                data=json.dumps(json.loads(payload_str)),
-                headers={"Content-Type": "application/json"},
-                timeout=30,
-            )
-            if r.status_code in (200, 202):
+            if _deliver(url, json.loads(payload_str)):
                 db.execute("DELETE FROM pending_teams WHERE id = %s", (rid,))
                 sent += 1
                 print(f"  [Teams flush] '{label}' 전송 완료 (id={rid})")
             else:
+                fails[rid] += 1
                 db.execute("UPDATE pending_teams SET status='pending' WHERE id = %s", (rid,))
-                print(f"  [Teams flush] '{label}' 실패 HTTP {r.status_code} (id={rid}, 큐 복구)")
+                print(f"  [Teams flush] '{label}' 실패 (id={rid}, 큐 복구)")
         except Exception as e:
+            fails[rid] += 1
             db.execute("UPDATE pending_teams SET status='pending' WHERE id = %s", (rid,))
             print(f"  [Teams flush] id={rid} 전송 오류: {e} (큐 복구)")
         time.sleep(0.3)
@@ -635,16 +760,7 @@ def send_error_to_teams(
     }
 
     try:
-        r = requests.post(
-            url,
-            data=json.dumps(card),
-            headers={"Content-Type": "application/json"},
-            timeout=30,
-        )
-        if r.status_code in (200, 202):
-            return True
-        print(f"  [에러알림] 버그방 전송 실패: HTTP {r.status_code} {r.text[:200]}")
-        return False
+        return _deliver(url, card)
     except Exception as e:
         print(f"  [에러알림] 버그방 전송 예외: {e}")
         return False
